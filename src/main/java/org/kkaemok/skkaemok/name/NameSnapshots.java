@@ -79,7 +79,8 @@ public final class NameSnapshots implements Listener, AutoCloseable {
     private NameIndex build(List<? extends Player> players, Player viewer) {
         List<NameIndex.Identity> identities = new ArrayList<>();
         for (Player player : players) {
-            String nickname = plain(formatter.parseNickname(names.loadNickname(player, viewer)));
+            Component nicknameDisplay = formatter.parseNickname(names.loadNickname(player, viewer));
+            String nickname = plain(nicknameDisplay);
             String chatName = plain(formatter.parseNickname(chat.resolveChatName(player, viewer)));
             String preferred = !nickname.equals(player.getName()) ? nickname : chatName;
             boolean customChat =
@@ -89,7 +90,7 @@ public final class NameSnapshots implements Listener, AutoCloseable {
                     customChat
                             ? output.rewritePlayerName(
                                     Component.text(player.getName()), player, viewer)
-                            : formatter.parseNickname(names.loadNickname(player, viewer));
+                            : nicknameDisplay;
             identities.add(
                     new NameIndex.Identity(
                             player.getUniqueId(),

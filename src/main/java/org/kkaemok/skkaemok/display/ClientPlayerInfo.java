@@ -224,7 +224,7 @@ final class ClientPlayerInfo implements AutoCloseable {
         return new UserProfile(target.getUniqueId(), target.getName(), properties);
     }
 
-    private static UserProfile profile(UserProfile original, Appearance desired) {
+    static UserProfile profile(UserProfile original, Appearance desired) {
         List<TextureProperty> properties = new ArrayList<>();
         for (TextureProperty property : original.getTextureProperties()) {
             if (!desired.reskin() || !property.getName().equals("textures")) properties.add(property);

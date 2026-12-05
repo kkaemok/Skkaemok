@@ -165,12 +165,31 @@ class AppearanceServiceTest {
         var result =
                 service.apply(
                         global,
-                        new Appearance("name-that-is-over-sixteen", "Chat", "Tab", skin),
+                        new Appearance("x".repeat(NameValidation.MAX_LENGTH + 1), "Chat", "Tab", skin),
                         null);
         assertEquals(ChangeResult.Status.TOO_LONG, result.status());
         assertEquals(before, service.capture(global));
         assertTrue(fired.isEmpty());
         verifyNoInteractions(renderer, skinService);
+    }
+
+    @Test
+    void fullNicknameSurvivesViewerResetAndTemporaryExpiryWithoutChangingSkin() {
+        String longName = "<gradient:red:blue>긴 이름 👩‍🚀 " + "A".repeat(100) + "</gradient>";
+        SkinData skin = new SkinData("texture", "signature", "test", 0);
+        skins.store(target, viewer, skin);
+        assertTrue(service.setNickname(global, longName, null).success());
+        assertEquals(new Appearance(longName, longName, longName, null), service.capture(global));
+
+        assertTrue(service.setNickname(personal, "Private", null).success());
+        assertTrue(service.setNickname(personal, "Temporary", Duration.ofSeconds(2)).success());
+        now.addAndGet(3000);
+        service.expire();
+        assertEquals(new Appearance("Private", "Private", "Private", skin), service.capture(personal));
+
+        assertTrue(service.setNickname(personal, null, null).success());
+        assertEquals(new Appearance(null, null, null, skin), service.capture(personal));
+        assertEquals(longName, service.capture(global).nametag());
     }
 
     @Test

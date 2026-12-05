@@ -23,13 +23,13 @@ public final class AppearanceSyntax {
         SyntaxRegistration.expression(
                 ExprNick.class,
                 String.class,
-                "[skkaemok] nick of %offlineplayer%",
-                "[skkaemok] nick of %offlineplayer% for %offlineplayer%");
+                "[skkaemok] nick of %offlineplayer% for %offlineplayer%",
+                "[skkaemok] nick of %offlineplayer%");
+        // Skript's change effects handle ordinary set, reset and delete via ExprNick.
         SyntaxRegistration.effect(
                 EffAppearance.class,
-                "set [skkaemok] nick of %offlineplayer% to %string% [for %-timespan%]",
-                "set [skkaemok] nick of %offlineplayer% for %offlineplayer% to %string% [for"
-                    + " %-timespan%]",
+                "set [skkaemok] nick of %offlineplayer% to %string% for %timespan%",
+                "set [skkaemok] nick of %offlineplayer% for %offlineplayer% to %string% for %timespan%",
                 "save [skkaemok] appearance of %offlineplayer% as [preset] %string%",
                 "save [skkaemok] appearance of %offlineplayer% for %offlineplayer% as [preset]"
                     + " %string%",

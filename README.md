@@ -46,22 +46,45 @@ player instead of choosing one arbitrarily. Matching is exact and case-sensitive
 Native Brigadier player, entity, game-profile, and score-holder arguments also
 accept nametag and chat-name aliases, including viewer-specific names. Real account
 names, UUIDs, selectors, and fake score holders keep their native behavior. Command
-completion displays usable nicknames; quote names containing spaces.
+completion offers the full usable nickname, including names longer than 16
+characters. Quote names containing spaces, such as `/tp "Knight of Eclipse"`.
+Aliases use the nickname's visible text and exclude LuckPerms and scoreboard
+decorations. If two visible players share a nickname, use their account names.
 This command integration needs source-aware Brigadier parsing (verified on Paper
 1.21.8 and 26.2, and Leaf 26.3). Older servers retain native command handling.
 
 ## Nicknames and appearances
 
 `nick` changes the nametag, chat name, and tablist name together. It accepts
-online and offline players, including viewer-specific overrides.
+online and offline players, including viewer-specific overrides. The getter
+returns the complete stored nickname, including any formatting syntax. It
+checks the viewer's override, then the global nickname, then the account name.
+`reset` and `delete` clear the three name overrides for the specified scope and
+preserve the skin.
 
 ```skript
 set nick of player to "Knight"
+send nick of player
+set {_nick} to nick of player
+set nick of player to "TheLegendaryPlayerOfEclipse"
 set nick of player for {_viewer} to "Stranger"
+send nick of player for {_viewer}
 set nick of player to "Disguised" for 30 seconds
 reset nick of player
 reset nick of player for {_viewer}
+delete nick of player
+set skkaemok nick of player to "Knight"
+send skkaemok nick of player
 ```
+
+Names can use up to 1024 UTF-16 units of input, including formatting. After
+parsing the nickname, Skkaemok uses a grapheme-aligned profile fragment of at
+most 16 UTF-16 units and puts the remaining text into the team components. A
+formatted name or a name with no available fragment can use a formatting-only
+profile entry so the team component carries the whole nickname and its styles.
+The underlying client font and Minecraft's text renderer determine which
+Unicode glyphs and emoji sequences are displayed. Command input is also
+subject to the client's command length limit.
 
 Appearance presets capture the raw overrides for all three name channels and
 any stored skin texture. Applying a preset validates the complete change before
@@ -149,8 +172,9 @@ request skin of {_offlinePlayer} from username "Notch"
 request skin of player for {_viewer} from url "https://example.com/skin.png"
 ```
 
-Names reject control/invisible format characters and empty visible text.
-Nametags retain the 16-character profile limit. `names.reject-reserved-aliases`
+Names require visible text and reject control characters and most invisible
+format characters. Joiners and emoji tags are allowed in Unicode text.
+`names.reject-reserved-aliases`
 rejects native selector/score-holder aliases by default.
 `names.reject-ambiguous-aliases` optionally rejects collisions with another
 visible player's account name or alias. Duplicate display names remain allowed
@@ -287,10 +311,11 @@ reset skin of %string%
 
 ## Per-viewer packet behavior
 
-Skkaemok resolves the target independently for every online viewer and rebuilds
-that viewer's PLAYER_INFO/profile entry. The profile name and texture property
-can therefore differ by viewer. The tablist display component is also written
-per viewer. Global values continue to use TAB's custom-name API when TAB
+Skkaemok resolves the target independently for every online viewer. The
+profile fragment is unique in that viewer's player list and uses the original
+UUID and skin unless a skin override is set. Changing only team decorations
+updates the existing team and any affected tablist display component.
+Global values continue to use TAB's custom-name API when TAB
 integration is enabled; viewer-specific tablist values use PLAYER_INFO because
 TAB exposes a global value for this purpose. TAB configurations that continually
 replace PLAYER_INFO or scoreboard-team packets can still override Skkaemok's
@@ -321,6 +346,10 @@ Bukkit. Each packet mirrors the real team found with
 - exact `NAME_TAG_VISIBILITY` status
 - exact `COLLISION_RULE` status
 
+Team options that compare client team membership still depend on the client's
+team layout. Players with different synthetic nametag teams can appear to
+the client as separate team members even when their server teams match.
+
 Paper's `DEATH_MESSAGE_VISIBILITY` value is captured in the mirrored snapshot
 and participates in change detection. It has no field in the clientbound
 scoreboard-team packet; the real server team remains authoritative for deciding
@@ -338,7 +367,7 @@ output:
 ```
 
 `%team_prefix%` and `%team_suffix%` are vanilla components, `%prefix%` and
-`%suffix%` are LuckPerms metadata, `%nickname%` is the profile-name slot, and
+`%suffix%` are LuckPerms metadata, `%nickname%` is the full nickname slot, and
 `%original%` is the account name. Existing templates remain valid. A template
 without `%nickname%` falls back to the safe default.
 
@@ -370,6 +399,16 @@ LuckPerms and TAB remain soft dependencies. LuckPerms prefix/suffix changes
 refresh active displays. Skins, Unicode profile names, tablist values, chat-name
 rewriting, joins/quits, deaths, advancements, persistence, and the older Skript
 effect forms continue through the same service layer.
+
+## Nickname regression checks
+
+Run `./gradlew test build` for the unit suite and plugin JAR. To run the native
+command tests, pass `-PnicknameNativeRuntime=/path/to/paper-server-directory`
+with the `versions` and `libraries` directories of a bootstrapped Paper server.
+For a Skript smoke test, copy `src/test/resources/runtime/nickname-smoke.sk`
+into the scripts directory of a test server. Run `/nickcheck`,
+`/setnickcheck TheLegendaryPlayerOfEclipse`, and `/temporarynickcheck` as a
+player, and use `/privatecheck <viewer>` with a second player connected.
 
 ## Example
 

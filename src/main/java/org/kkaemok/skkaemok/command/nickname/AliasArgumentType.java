@@ -77,4 +77,17 @@ public final class AliasArgumentType<T> implements ArgumentType<T> {
                                 .anyMatch(c -> !StringReader.isAllowedInUnquotedString((char) c));
         return quote ? "\"" + name.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" : name;
     }
+
+    static String suggestionPrefix(String input) {
+        if (input.isEmpty() || !StringReader.isQuotedStringStart(input.charAt(0))) return input;
+        char quote = input.charAt(0);
+        StringBuilder prefix = new StringBuilder(input.length() - 1);
+        for (int i = 1; i < input.length(); i++) {
+            char ch = input.charAt(i);
+            if (ch == quote) break;
+            if (ch == '\\' && i + 1 < input.length()) ch = input.charAt(++i);
+            prefix.append(ch);
+        }
+        return prefix.toString();
+    }
 }

@@ -1,0 +1,60 @@
+command /nickcheck:
+    executable by: players
+    trigger:
+        set nick of player to "Knight"
+        send nick of player
+        set {_nick} to nick of player
+        send "saved=%{_nick}%"
+        set nick of player to "TheLegendaryPlayerOfEclipse"
+        set {_viewer} to player
+        set nick of player for {_viewer} to "Stranger"
+        send nick of player for {_viewer}
+        reset nick of player for {_viewer}
+        set nick of player to "Disguised" for 30 seconds
+        reset nick of player
+        delete nick of player
+        set skkaemok nick of player to "Knight"
+        send skkaemok nick of player
+
+command /setnickcheck <text>:
+    executable by: players
+    trigger:
+        set skkaemok nick of player to arg-1
+        send skkaemok nick of player
+        send last skkaemok change message of player
+        if skkaemok nick of player is arg-1:
+            send "nickname stored"
+
+command /privatecheck <player>:
+    executable by: players
+    trigger:
+        set nick of player for arg-1 to "Private 계정 Nick"
+        send nick of player for arg-1
+
+command /temporarynickcheck:
+    executable by: players
+    trigger:
+        set {_before} to nick of player
+        set nick of player to "Temporary nickname for three seconds" for 3 seconds
+        send nick of player
+        wait 5 seconds
+        send nick of player
+        if nick of player is {_before}:
+            send "nickname restored"
+
+command /nicknamevalue:
+    executable by: players
+    trigger:
+        send nick of player
+
+command /resetnickcheck:
+    executable by: players
+    trigger:
+        delete nick of player
+        send nick of player
+
+command /privateclear <player>:
+    executable by: players
+    trigger:
+        reset nick of player for arg-1
+        send nick of player for arg-1

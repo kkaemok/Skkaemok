@@ -88,7 +88,47 @@ class NativeNicknameCommandsTest {
         assertEquals("깨묵 이름",playerName(selected.get()));
         adapter.restore();
     }
-    private static Object playerName(Object selector) throws Exception {
-        var field=selector.getClass().getDeclaredField("playerName"); field.setAccessible(true); return field.get(selector);
+
+    @Test void longAliasesCompleteAndExecuteThroughTheNativeArgumentTree() throws Exception {
+        String longName = "TheLegendaryPlayerOfEclipse";
+        String quoted = "전설의 \"Moon\" Warrior 👩‍🚀";
+        UUID alex = UUID.randomUUID();
+        CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();
+        var entity = nativeType("EntityArgument", "player");
+        dispatcher.register(literal("tp").then(argument("target", entity).executes(context ->
+                "Steve".equals(playerName(context.getArgument("target", Object.class))) ? 1 : 0)));
+        dispatcher.register(literal("give").then(argument("target", nativeType("EntityArgument", "players"))
+                .then(argument("item", StringArgumentType.greedyString()).executes(context ->
+                        "Steve".equals(playerName(context.getArgument("target", Object.class))) ? 1 : 0))));
+        var adapter = new NativeBrigadierAdapter();
+        adapter.install(dispatcher.getRoot(), source -> new NameIndex(List.of(
+                new NameIndex.Identity(STEVE, "Steve", longName, Set.of(longName, quoted),
+                        Component.text(longName), !"Hidden".equals(source)),
+                new NameIndex.Identity(alex, "Alex", quoted,
+                        "Duplicate".equals(source) ? Set.of(longName, quoted) : Set.of(),
+                        Component.text(quoted), "Duplicate".equals(source)))), ignored -> {});
+        assertEquals(1, dispatcher.execute("tp " + longName, "Alice"));
+        assertEquals(1, dispatcher.execute("give " + longName + " minecraft:diamond", "Alice"));
+        assertEquals(1, dispatcher.execute("tp " + AliasArgumentType.suggestion(quoted, ""), "Alice"));
+        assertEquals(1, dispatcher.execute("tp Steve", "Hidden"));
+        assertThrows(com.mojang.brigadier.exceptions.CommandSyntaxException.class,
+                () -> dispatcher.execute("tp " + longName, "Duplicate"));
+        assertThrows(com.mojang.brigadier.exceptions.CommandSyntaxException.class,
+                () -> dispatcher.execute("tp " + longName, "Hidden"));
+        assertEquals(List.of(longName), dispatcher.getCompletionSuggestions(
+                        dispatcher.parse("tp TheLeg", "Alice")).join().getList().stream()
+                .map(com.mojang.brigadier.suggestion.Suggestion::getText).toList());
+        assertTrue(dispatcher.getCompletionSuggestions(dispatcher.parse("tp TheLeg", "Duplicate"))
+                .join().isEmpty());
+        assertTrue(dispatcher.getCompletionSuggestions(dispatcher.parse("tp TheLeg", "Hidden"))
+                .join().isEmpty());
+        adapter.restore();
+    }
+    private static Object playerName(Object selector) {
+        try {
+            var field=selector.getClass().getDeclaredField("playerName"); field.setAccessible(true); return field.get(selector);
+        } catch (ReflectiveOperationException ex) {
+            throw new AssertionError(ex);
+        }
     }
 }

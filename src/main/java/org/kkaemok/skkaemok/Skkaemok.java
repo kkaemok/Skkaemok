@@ -205,7 +205,7 @@ public final class Skkaemok extends JavaPlugin {
                     var player = Bukkit.getPlayer(uuid);
                     if (player != null) {
                         chatNameService.applyStoredChatName(player);
-                        nicknameService.refreshDisplay(player);
+                        nametagManager.refreshDecorations(player);
                         nameSnapshots.refresh();
                     }
                 });

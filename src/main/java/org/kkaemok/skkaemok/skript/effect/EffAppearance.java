@@ -54,7 +54,10 @@ public final class EffAppearance extends Effect {
         int targetIndex = pattern == 4 || pattern == 5 ? 1 : 0;
         OfflinePlayer target = value(targetIndex, event);
         OfflinePlayer viewer = viewerSpecific ? value(targetIndex + 1, event) : null;
-        if (target == null || (viewerSpecific && viewer == null)) return;
+        if (target == null || (viewerSpecific && viewer == null)) {
+            if (pattern < 2) Skript.warning("Skkaemok: The nickname target or viewer is unset.");
+            return;
+        }
         AppearanceScope scope =
                 new AppearanceScope(
                         target.getUniqueId(), viewer == null ? null : viewer.getUniqueId());
@@ -62,7 +65,10 @@ public final class EffAppearance extends Effect {
         switch (pattern) {
             case 0, 1 -> {
                 String nick = value(offset, event);
-                if (nick == null) return;
+                if (nick == null) {
+                    Skript.warning("Skkaemok: The nickname value is unset.");
+                    return;
+                }
                 result = service.setNickname(scope, nick, duration(offset + 1, event));
             }
             case 2, 3 -> {
@@ -76,7 +82,6 @@ public final class EffAppearance extends Effect {
                 result = service.applyPreset(id, scope, duration(offset, event));
             }
             case 6, 7 -> result = service.reset(scope);
-            case 9, 10 -> throw new IllegalStateException("Batch patterns use their own effect");
             default -> throw new IllegalStateException("Unknown appearance effect");
         }
         report(result);

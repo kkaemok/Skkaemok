@@ -68,7 +68,8 @@ output:
   # Nametag composition around the profile-name section.
   # %team_prefix%/%team_suffix% = vanilla scoreboard team components
   # %prefix%/%suffix%           = LuckPerms metadata components
-  # %nickname%                  = the client profile name (must be present once)
+  # %nickname%                  = full nickname (include once). Skkaemok places
+  #                               overflow and styling into the team components.
   # %original%                  = the real Minecraft account name
   nametag: "%team_prefix%%prefix%%nickname%%suffix%%team_suffix%"
 

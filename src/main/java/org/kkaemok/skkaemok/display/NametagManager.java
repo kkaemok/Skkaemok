@@ -67,6 +67,7 @@ public final class NametagManager {
     private final ConcurrentHashMap<ClientPlayerInfo.Pair, BukkitTask> priorityTasks;
     private final ConcurrentHashMap<UUID, BukkitTask> globalPriorityTasks = new ConcurrentHashMap<>();
     private final ClientPlayerInfo clientPlayerInfo;
+    private final NicknameNametag nicknameNametags = new NicknameNametag();
     private record TeamState(String entry, Component prefix, Component suffix, VanillaTeamService.TeamInfo source) { }
     private final ConcurrentHashMap<ClientPlayerInfo.Pair, TeamState> appliedTeams = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, ActiveDisplay> activeDisplays;
@@ -124,6 +125,20 @@ public final class NametagManager {
 
     public void updateForAllViewers(Player target) {
         applyForAllViewers(target, true);
+    }
+
+    public void refreshDecorations(Player target) {
+        applyForAllViewers(target, false);
+    }
+
+    public void reserveAccountName(Player joining) {
+        for (var pair : nicknameNametags.conflicts(joining.getUniqueId(), joining.getName())) {
+            Player target = Bukkit.getPlayer(pair.target());
+            Player viewer = Bukkit.getPlayer(pair.viewer());
+            if (target != null && viewer != null && viewer.isOnline()) {
+                applyForViewer(target, viewer, buildParts(target, viewer));
+            }
+        }
     }
 
     public boolean hasClientState(Player target) {
@@ -227,6 +242,7 @@ public final class NametagManager {
             return true;
         });
         clientPlayerInfo.remove(id);
+        nicknameNametags.remove(id);
         appliedTeams.keySet().removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
         removeTeam(player);
         viewerTeams.remove(player.getUniqueId());
@@ -251,6 +267,7 @@ public final class NametagManager {
         activeDisplays.clear();
         mirroredTeamState.clear();
         appliedTeams.clear();
+        nicknameNametags.clear();
         teamRefreshScheduled.set(false);
     }
 
@@ -369,9 +386,9 @@ public final class NametagManager {
 
     private DisplayParts buildParts(Player target, Player viewer) {
         VanillaTeamService.TeamInfo teamInfo = vanillaTeamService.getInfo(target);
-        String customName = nameManager.loadNickname(target, viewer);
-        boolean nicknameActive = nameManager.hasNickname(target)
-                || (viewer != null && nameManager.hasNickname(target, viewer));
+        String customName = nameManager.getRawNickname(target, viewer);
+        if (customName == null) customName = nameManager.getRawNickname(target);
+        boolean nicknameActive = customName != null;
         boolean hasGlobalTablistName = tablistNameManager.hasTablistName(target);
         boolean hasViewerTablistName = viewer != null && tablistNameManager.hasTablistName(target, viewer);
         boolean hasTablistName = hasGlobalTablistName || hasViewerTablistName;
@@ -381,7 +398,14 @@ public final class NametagManager {
         boolean manageDisplay = tabIntegration.shouldManageDisplay();
         String effectiveTablistName = tablistNameManager.resolveTablistName(target, viewer);
         boolean shouldUseCustomProfileName = nicknameActive && manageDisplay;
-        String profileName = shouldUseCustomProfileName ? customName : target.getName();
+        NicknameNametag.Parts nickname = viewer == null
+                ? new NicknameNametag.Parts(Component.empty(), target.getName(), Component.empty())
+                : nicknameNametags.resolve(
+                        new ClientPlayerInfo.Pair(target.getUniqueId(), viewer.getUniqueId()),
+                        target.getName(),
+                        shouldUseCustomProfileName ? formatter.parseNickname(customName) : null,
+                        candidate -> conflictsWithOtherOnlinePlayer(target, candidate));
+        String profileName = nickname.profileName();
 
         String tabTemplate = useTabCustomName && viewer == null
                 ? tabIntegration.getCustomNameFormat()
@@ -397,7 +421,7 @@ public final class NametagManager {
                 teamInfo.color(),
                 formatter::parseOutput
         );
-        boolean shouldManageTeam = shouldUseCustomProfileName || decoration.luckPerms();
+        boolean shouldManageTeam = !profileName.equals(target.getName()) || decoration.luckPerms();
         boolean shouldApplyTabCustomName = viewer == null && ((nicknameActive && manageDisplay)
                 || hasGlobalTablistName
                 || teamInfo.hasDecoration());
@@ -416,8 +440,8 @@ public final class NametagManager {
         return new DisplayParts(
                 profileName,
                 shouldSendTabListName ? tabList : null,
-                decoration.prefix(),
-                decoration.suffix(),
+                decoration.prefix().append(nickname.prefix()),
+                nickname.suffix().append(decoration.suffix()),
                 tabCustomName,
                 teamInfo,
                 skinManager.resolveSkin(target, viewer),

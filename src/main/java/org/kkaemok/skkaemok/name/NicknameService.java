@@ -2,14 +2,13 @@ package org.kkaemok.skkaemok.name;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.kkaemok.skkaemok.appearance.NameValidation;
 import org.kkaemok.skkaemok.display.NametagManager;
 import org.kkaemok.skkaemok.skin.SkinManager;
 
 public final class NicknameService {
     private org.kkaemok.skkaemok.appearance.AppearanceService appearances;
     public void setAppearanceService(org.kkaemok.skkaemok.appearance.AppearanceService appearances) { this.appearances=appearances; }
-
-    private static final int MAX_LENGTH = 16;
 
     private final NameManager nameManager;
     private final NametagManager nametagManager;
@@ -32,7 +31,7 @@ public final class NicknameService {
             resetNickname(player);
             return true;
         }
-        if (normalized.length() > MAX_LENGTH) {
+        if (normalized.length() > NameValidation.MAX_LENGTH) {
             return false;
         }
         if (normalized.equals(nameManager.getRawNickname(player))) {
@@ -53,7 +52,7 @@ public final class NicknameService {
             resetNickname(player, viewer);
             return true;
         }
-        if (normalized.length() > MAX_LENGTH) {
+        if (normalized.length() > NameValidation.MAX_LENGTH) {
             return false;
         }
         if (normalized.equals(nameManager.getRawNickname(player, viewer))) {

@@ -31,9 +31,9 @@ final class NametagComposition {
         int nicknameToken = template.indexOf("%nickname%");
         List<Value> values = List.of(
                 new Value("%team_prefix%", teamPrefix),
-                new Value("%prefix%", luckPermsPrefix),
+                new Value("%prefix%", withoutDuplicate(template, "%team_prefix%", luckPermsPrefix, teamPrefix)),
                 new Value("%nickname%", Component.empty()),
-                new Value("%suffix%", luckPermsSuffix),
+                new Value("%suffix%", withoutDuplicate(template, "%team_suffix%", luckPermsSuffix, teamSuffix)),
                 new Value("%team_suffix%", teamSuffix),
                 new Value("%original%", original)
         );
@@ -44,6 +44,12 @@ final class NametagComposition {
                 literalParser
         );
         return new Parts(prefix, suffix);
+    }
+
+    private static Component withoutDuplicate(String template, String teamToken,
+                                              Component metadata, Component teamDecoration) {
+        return template.contains(teamToken) && metadata.compact().equals(teamDecoration.compact())
+                ? Component.empty() : metadata;
     }
 
     private static Component render(String template,

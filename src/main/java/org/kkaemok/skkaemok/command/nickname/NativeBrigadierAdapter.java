@@ -214,7 +214,7 @@ final class NativeBrigadierAdapter {
             NameIndex names = index.apply(context.getSource());
             SuggestionsBuilder added =
                     new SuggestionsBuilder(builder.getInput(), builder.getStart());
-            String query = NameIndex.key(builder.getRemaining().replaceFirst("^[\"']", ""));
+            String query = NameIndex.key(AliasArgumentType.suggestionPrefix(builder.getRemaining()));
             Set<String> hiddenAccounts = new HashSet<>();
             for (NameIndex.Identity identity : names.identities()) {
                 if (!identity.visible()) continue;

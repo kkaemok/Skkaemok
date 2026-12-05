@@ -1,5 +1,6 @@
 package org.kkaemok.skkaemok.skript.expression;
 
+import ch.njol.skript.Skript;
 import ch.njol.skript.classes.Changer.ChangeMode;
 import ch.njol.skript.lang.*;
 import ch.njol.skript.lang.util.SimpleExpression;
@@ -21,30 +22,23 @@ public final class ExprNick extends SimpleExpression<String> {
             Kleenean delayed,
             SkriptParser.ParseResult result) {
         target = (Expression<OfflinePlayer>) expressions[0];
-        viewer = pattern == 1 ? (Expression<OfflinePlayer>) expressions[1] : null;
+        viewer = pattern == 0 ? (Expression<OfflinePlayer>) expressions[1] : null;
         return true;
     }
 
-    private AppearanceScope scope(Event event) {
-        OfflinePlayer t = target.getSingle(event),
-                v = viewer == null ? null : viewer.getSingle(event);
-        return t == null || (viewer != null && v == null)
+    private AppearanceScope scope(OfflinePlayer player, Event event) {
+        OfflinePlayer recipient = viewer == null ? null : viewer.getSingle(event);
+        return player == null || (viewer != null && recipient == null)
                 ? null
-                : new AppearanceScope(t.getUniqueId(), v == null ? null : v.getUniqueId());
+                : new AppearanceScope(player.getUniqueId(), recipient == null ? null : recipient.getUniqueId());
     }
 
     @Override
     protected String[] get(Event event) {
-        AppearanceScope scope = scope(event);
+        OfflinePlayer player = target.getSingle(event);
+        AppearanceScope scope = scope(player, event);
         if (scope == null) return new String[0];
-        String name = service.capture(scope).nametag();
-        if (name == null && scope.viewer() != null)
-            name = service.capture(new AppearanceScope(scope.target(), null)).nametag();
-        if (name == null) {
-            OfflinePlayer player = target.getSingle(event);
-            name = player.getName() == null ? player.getUniqueId().toString() : player.getName();
-        }
-        return new String[] {name};
+        return new String[] {service.resolveNickname(scope, player.getName())};
     }
 
     @Override
@@ -58,14 +52,17 @@ public final class ExprNick extends SimpleExpression<String> {
 
     @Override
     public void change(Event event, Object[] delta, ChangeMode mode) {
-        AppearanceScope scope = scope(event);
-        if (scope == null) return;
+        AppearanceScope scope = scope(target.getSingle(event), event);
+        if (scope == null) {
+            Skript.warning("Skkaemok: The nickname target or viewer is unset.");
+            return;
+        }
         String value =
                 mode == ChangeMode.SET && delta != null && delta.length > 0
                         ? String.valueOf(delta[0])
                         : null;
         var result = service.setNickname(scope, value, null);
-        if (!result.success()) ch.njol.skript.Skript.warning("Skkaemok: " + result.message());
+        if (!result.success()) Skript.warning("Skkaemok: " + result.message());
     }
 
     @Override

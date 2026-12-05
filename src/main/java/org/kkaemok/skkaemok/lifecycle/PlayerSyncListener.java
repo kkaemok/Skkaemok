@@ -48,6 +48,7 @@ public final class PlayerSyncListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onJoin(PlayerJoinEvent event) {
         Player viewer = event.getPlayer();
+        nametagManager.reserveAccountName(viewer);
         if (skinService != null) skinService.applyStoredSkin(viewer);
         chatNameService.applyStoredChatName(viewer);
         applyNicknameToJoinMessage(event, viewer);

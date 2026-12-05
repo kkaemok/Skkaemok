@@ -45,6 +45,24 @@ class NicknameCommandTreeTest {
             var result=new NicknameCommandTree().transform(source,false);
             assertSame(source.get(2),result.get(2));
             assertEquals(1,result.getFirst().getChildren().stream().filter(i->(result.get(i).getFlags()&Node.FLAG_CUSTOM_SUGGESTIONS)!=0).count());
+            assertTrue(result.getFirst().getChildren().stream().map(result::get)
+                    .noneMatch(child -> child.getParser().orElse(null) == Parsers.ENTITY));
+        }
+    }
+
+    @Test void vanillaNameNodesRequestServerSuggestionsWithoutOfferingWireProfileNames() {
+        for (var parser : List.of(Parsers.ENTITY, Parsers.GAME_PROFILE, Parsers.SCORE_HOLDER)) {
+            var source = List.of(root(List.of(1)), argument("targets", parser, (byte) 2,
+                    parser == Parsers.GAME_PROFILE ? null : List.of((byte) 0), null));
+            var result = new NicknameCommandTree().transform(source, false);
+            var children = result.getFirst().getChildren().stream().map(result::get).toList();
+            assertEquals(List.of("minecraft:ask_server"), children.stream()
+                    .flatMap(child -> child.getSuggestionsType().stream()).map(Object::toString).toList());
+            assertTrue(children.stream().anyMatch(child -> child.getParser().orElse(null) == parser
+                    && child.getSuggestionsType().isPresent()));
+            assertTrue(children.stream().anyMatch(child -> child.getParser().orElse(null) == Parsers.BRIGADIER_STRING
+                    && child.getSuggestionsType().isEmpty()));
+            assertSame(result, new NicknameCommandTree().transform(result, false));
         }
     }
     @Test void unrelatedArgumentsAreNotRewritten() {

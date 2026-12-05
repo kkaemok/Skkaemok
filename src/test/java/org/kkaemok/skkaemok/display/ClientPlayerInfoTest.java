@@ -4,6 +4,8 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.github.retrooper.packetevents.PacketEventsAPI;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
+import com.github.retrooper.packetevents.protocol.player.TextureProperty;
+import com.github.retrooper.packetevents.protocol.player.UserProfile;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoUpdate.PlayerInfo;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -99,6 +101,22 @@ class ClientPlayerInfoTest {
         verify(viewer, times(3)).hidePlayer(plugin, target);
         verify(viewer, times(3)).showPlayer(plugin, target);
         verify(protocol.getPlayerManager(), never()).sendPacketSilently(any(), any(com.github.retrooper.packetevents.wrapper.PacketWrapper.class));
+    }
+
+    @Test
+    void profileRenameRetainsUuidSkinSignatureAndUnrelatedProperties() {
+        UUID uuid = target.getUniqueId();
+        var textures = new TextureProperty("textures", "skin", "signature");
+        var other = new TextureProperty("other", "value", null);
+        var original = new UserProfile(uuid, "Steve", List.of(textures, other));
+        var renamed = new ClientPlayerInfo.Appearance(
+                ClientPlayerInfo.ProfileState.of(target, "TheLegendaryPlay", null),
+                null, true, false);
+        var profile = ClientPlayerInfo.profile(original, renamed);
+        assertEquals(uuid, profile.getUUID());
+        assertEquals("TheLegendaryPlay", profile.getName());
+        assertEquals(List.of(textures, other), profile.getTextureProperties());
+        assertEquals("Steve", original.getName());
     }
 
     @Test

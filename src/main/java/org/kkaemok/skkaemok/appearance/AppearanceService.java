@@ -148,6 +148,12 @@ public final class AppearanceService implements AutoCloseable {
                 skins.raw(scope.target(), scope.viewer()));
     }
 
+    public String resolveNickname(AppearanceScope scope, String accountName) {
+        String nickname = names.raw(scope.target(), scope.viewer());
+        if (nickname == null && scope.viewer() != null) nickname = names.raw(scope.target(), null);
+        return nickname != null ? nickname : accountName == null ? scope.target().toString() : accountName;
+    }
+
     public ChangeResult lastResult(AppearanceScope scope) {
         return results.getOrDefault(
                 scope,

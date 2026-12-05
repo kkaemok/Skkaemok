@@ -35,6 +35,19 @@ class NametagCompositionTest {
         assertEquals("[LS]★", PLAIN.serialize(parts.suffix()));
     }
 
+    @Test
+    void identicalDecorationsAreIncludedOnceAndCanBeUsedIndependently() {
+        Component prefix = Component.text("[ADMIN] ");
+        Component suffix = Component.text(" ★");
+        for (String template : new String[] {
+                NametagComposition.DEFAULT_TEMPLATE, "%prefix%%nickname%%suffix%"}) {
+            var parts = NametagComposition.compose(
+                    template, prefix, prefix, suffix, suffix, Component.text("Steve"), Component::text);
+            assertEquals("[ADMIN] ", PLAIN.serialize(parts.prefix()));
+            assertEquals(" ★", PLAIN.serialize(parts.suffix()));
+        }
+    }
+
     private static NametagComposition.Parts compose(String template) {
         return NametagComposition.compose(
                 template,
