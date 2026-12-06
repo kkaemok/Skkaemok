@@ -67,4 +67,20 @@ class ThreadConfinementTest {
                     "the relocated fragment must be sent before the joining entry");
         }
     }
+
+    @Test
+    void profileNameReportsTheViewersFragmentOnlyOnTheServerThread() {
+        try (NametagHarness harness = new NametagHarness()) {
+            var steve = harness.join("Steve");
+            var alex = harness.join("Alex");
+            assertEquals("Steve", harness.manager.profileName(steve, alex));
+            harness.names.store(steve.getUniqueId(), null, "Knight of the Eclipse and the Dawn");
+            harness.manager.updateForAllViewers(steve);
+            String profile = harness.manager.profileName(steve, alex);
+            assertNotEquals("Steve", profile);
+            assertTrue(profile.length() <= 16, profile);
+            harness.primaryThread.set(false);
+            assertNull(harness.manager.profileName(steve, alex));
+        }
+    }
 }

@@ -206,6 +206,11 @@ public final class AppearanceService implements AutoCloseable {
         return latest == null ? null : Duration.ofMillis(Math.max(0, latest - now.getAsLong()));
     }
 
+    /** The 16-unit profile name the viewer's client holds for the target; see {@link NametagManager#profileName}. */
+    public String profileName(Player target, Player viewer) {
+        return renderer.profileName(target, viewer);
+    }
+
     public ChangeResult lastResult(AppearanceScope scope) {
         return results.getOrDefault(
                 scope,

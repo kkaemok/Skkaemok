@@ -77,6 +77,25 @@ set skkaemok nick of player to "Knight"
 send skkaemok nick of player
 ```
 
+The plain form returns the same nickname as visible text, without formatting.
+The profile name is read-only and returns the profile name (at most 16 units)
+that the viewer's client holds for an online target, as described below. When
+the nametag team carries the whole nickname, the profile name is a
+formatting-only entry of 16 legacy `§` characters, which has no visible text.
+It is read on the server thread and is useful for diagnostics.
+
+```skript
+[the] (plain|visible) [skkaemok] nick of %offlineplayer% [for %offlineplayer%]
+[the] [skkaemok] profile name of %player% for %player%
+```
+
+```skript
+set nick of player to "<gradient:#fe1010:#1550ee>Knight</gradient>"
+send plain nick of player
+send visible nick of player for {_viewer}
+send profile name of player for {_viewer}
+```
+
 Names can use up to 1024 UTF-16 units of input, including formatting. After
 parsing the nickname, Skkaemok uses a grapheme-aligned profile fragment of at
 most 16 UTF-16 units and puts the remaining text into the team components. A

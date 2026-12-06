@@ -54,3 +54,5 @@
 - Added `skin url of %offlineplayer% [for %offlineplayer%]` and `skin texture of
   ...`. They return the stored override, otherwise the account's texture, as
   the decoded skin URL or the raw base64 value.
+- Added `plain nick of %offlineplayer% [for %offlineplayer%]` (also `visible
+  nick`) and the read-only `profile name of %player% for %player%`.

@@ -67,6 +67,10 @@ public final class AppearanceSyntax {
         SyntaxRegistration.effect(EffCopyAppearance.class, EffCopyAppearance.PATTERNS);
         ExprSkinTexture.service = skins;
         SyntaxRegistration.expression(ExprSkinTexture.class, String.class, ExprSkinTexture.PATTERNS);
+        ExprPlainNick.service = service;
+        ExprProfileName.service = service;
+        SyntaxRegistration.expression(ExprPlainNick.class, String.class, ExprPlainNick.PATTERNS);
+        SyntaxRegistration.expression(ExprProfileName.class, String.class, ExprProfileName.PATTERNS);
         ExprRemainingTime.service = service;
         SyntaxRegistration.expression(
                 ExprRemainingTime.class, ch.njol.skript.util.Timespan.class, ExprRemainingTime.PATTERNS);

@@ -137,3 +137,13 @@ command /skintexturecheck [<player>]:
         set {_viewer} to arg-1 ? player
         send skin url of player
         send "%length of skin texture of player for {_viewer}%"
+
+command /plainnickcheck [<player>]:
+    executable by: players
+    trigger:
+        set {_viewer} to arg-1 ? player
+        set nick of player to "<gradient:#fe1010:#1550ee>Knight of the Eclipse and the Dawn</gradient>"
+        send plain nick of player
+        send visible nick of player for {_viewer}
+        send "profile length: %length of profile name of player for {_viewer}%"
+        reset nick of player
