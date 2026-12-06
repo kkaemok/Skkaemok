@@ -483,6 +483,30 @@ public final class SkinService {
         originalTextures.clear();
     }
 
+    /**
+     * The base64 texture the viewer gets for the target: the viewer's skin override, then the
+     * global override, then the account's own texture. The account texture is known only while
+     * the player is online, so an offline player without an override has none.
+     */
+    public String texture(org.bukkit.OfflinePlayer target, UUID viewer) {
+        if (target == null) return null;
+        UUID id = target.getUniqueId();
+        SkinData stored = viewer == null ? null : skinManager.raw(id, viewer);
+        if (stored == null) stored = skinManager.raw(id, null);
+        if (stored != null && stored.isValid()) return stored.getValue();
+        // A global override replaces the native textures; the login textures are kept aside.
+        Set<ProfileProperty> original = originalTextures.get(id);
+        if (original != null) return textureValue(original);
+        Player online = target instanceof Player player ? player : target.getPlayer();
+        return online == null ? null : textureValue(online.getPlayerProfile().getProperties());
+    }
+
+    private static String textureValue(Set<ProfileProperty> properties) {
+        for (ProfileProperty property : properties)
+            if (property.getName().equals("textures")) return property.getValue();
+        return null;
+    }
+
     public boolean hasCustomSkin(Player target) {
         return skinManager.hasCustomSkin(target);
     }

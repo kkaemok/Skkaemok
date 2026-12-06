@@ -109,4 +109,36 @@ class SkinProfileLifecycleTest {
                 .when(profile).setProperty(any());
         return profile;
     }
+
+    @Test
+    void textureReturnsTheViewerOverrideThenGlobalThenTheAccountTexture() {
+        UUID id = player.getUniqueId(), viewer = UUID.randomUUID();
+        when(skins.raw(id, null)).thenReturn(null);
+        assertEquals("original", service.texture(player, null));
+        assertEquals("original", service.texture(player, viewer));
+
+        when(skins.raw(id, null)).thenAnswer(ignored -> stored.get());
+        service.applyStoredSkin(player);
+        assertEquals("custom", service.texture(player, viewer));
+        when(skins.raw(id, viewer)).thenReturn(new SkinData("private", null, "", 0));
+        assertEquals("private", service.texture(player, viewer));
+        assertEquals("custom", service.texture(player, null));
+
+        when(skins.raw(id, null)).thenReturn(null);
+        assertEquals("original", service.texture(player, null), "the login texture, not the native custom one");
+
+        org.bukkit.OfflinePlayer offline = mock(org.bukkit.OfflinePlayer.class);
+        when(offline.getUniqueId()).thenReturn(UUID.randomUUID());
+        assertNull(service.texture(offline, null), "offline account textures are unknown");
+    }
+
+    @Test
+    void skinUrlIsDecodedFromTheTextureValue() {
+        String json = "{\"textures\":{\"SKIN\":{\"url\":\"http://textures.minecraft.net/texture/abc\"}}}";
+        String value = java.util.Base64.getEncoder().encodeToString(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals("http://textures.minecraft.net/texture/abc", SkinTextures.url(value));
+        assertNull(SkinTextures.url("not base64 !"));
+        assertNull(SkinTextures.url(java.util.Base64.getEncoder().encodeToString("{}".getBytes())));
+        assertNull(SkinTextures.url(null));
+    }
 }

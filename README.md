@@ -409,6 +409,26 @@ set skin of %string% to url %string%
 reset skin of %string%
 ```
 
+### Reading a skin
+
+```skript
+[the] [skkaemok] skin url of %offlineplayer% [for %offlineplayer%]
+[the] [skkaemok] skin texture of %offlineplayer% [for %offlineplayer%]
+```
+
+These return the skin the viewer gets for the target. Skkaemok checks the
+viewer's skin override, then the global override, then the account's own
+texture. While a global override is active, the account texture is the one the
+player logged in with. The account texture is known only while the player is
+online, so an offline player without an override returns nothing. The texture
+form is the raw base64 `textures` property value. The url form is the decoded
+`textures.SKIN.url`, or nothing if the value has no URL.
+
+```skript
+send skin url of player
+set {_texture} to skin texture of player for {_viewer}
+```
+
 ## Per-viewer packet behavior
 
 Skkaemok resolves the target independently for every online viewer. The

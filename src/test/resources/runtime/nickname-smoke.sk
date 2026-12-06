@@ -130,3 +130,10 @@ command /copyappearancecheck <player>:
         reset appearance of arg-1
         reset appearance of arg-1 for player
         reset nick of player
+
+command /skintexturecheck [<player>]:
+    executable by: players
+    trigger:
+        set {_viewer} to arg-1 ? player
+        send skin url of player
+        send "%length of skin texture of player for {_viewer}%"
