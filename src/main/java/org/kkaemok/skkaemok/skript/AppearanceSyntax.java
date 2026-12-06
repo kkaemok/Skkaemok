@@ -16,8 +16,8 @@ public final class AppearanceSyntax {
 
     /** The viewer form comes first so a viewer is never parsed as part of the target. */
     public static final String[] NICK_EXPRESSION = {
-        "[skkaemok] nick of %offlineplayer% for %offlineplayer%",
-        "[skkaemok] nick of %offlineplayer%"
+        "[skkaemok] nick of %offlineplayers% for %offlineplayer%",
+        "[skkaemok] nick of %offlineplayers%"
     };
 
     /**
@@ -28,18 +28,27 @@ public final class AppearanceSyntax {
      * with patterns 9 and 10.
      */
     public static final String[] APPEARANCE_EFFECT = {
-        "set [skkaemok] nick of %offlineplayer% to %string% for %timespan%",
-        "set [skkaemok] nick of %offlineplayer% for %offlineplayer% to %string% for %timespan%",
+        "set [skkaemok] nick of %offlineplayers% to %string% for %timespan%",
+        "set [skkaemok] nick of %offlineplayers% for %offlineplayer% to %string% for %timespan%",
         "save [skkaemok] appearance of %offlineplayer% as [preset] %string%",
         "save [skkaemok] appearance of %offlineplayer% for %offlineplayer% as [preset] %string%",
-        "apply [skkaemok] appearance preset %string% to %offlineplayer% [for %-timespan%]",
-        "apply [skkaemok] appearance preset %string% to %offlineplayer% for viewer %offlineplayer%"
+        "apply [skkaemok] appearance preset %string% to %offlineplayers% [for %-timespan%]",
+        "apply [skkaemok] appearance preset %string% to %offlineplayers% for viewer %offlineplayer%"
                 + " [for %-timespan%]",
-        "reset [skkaemok] appearance of %offlineplayer%",
-        "reset [skkaemok] appearance of %offlineplayer% for %offlineplayer%",
+        "reset [skkaemok] appearance of %offlineplayers%",
+        "reset [skkaemok] appearance of %offlineplayers% for %offlineplayer%",
         "delete [skkaemok] appearance preset %string%",
-        "set [skkaemok] nick of %offlineplayer% to %string%",
-        "set [skkaemok] nick of %offlineplayer% for %offlineplayer% to %string%"
+        "set [skkaemok] nick of %offlineplayers% to %string%",
+        "set [skkaemok] nick of %offlineplayers% for %offlineplayer% to %string%"
+    };
+
+    /** The target accepts several players; the viewer stays a single player. */
+    public static final String[] BATCH_EFFECT = {
+        "apply [skkaemok] appearance to %offlineplayers% with nametag %string%[,] chat"
+                + " %string%[,] tablist %string% [and skin of %-player%] [for %-timespan%]",
+        "apply [skkaemok] appearance to %offlineplayers% for viewer %offlineplayer% with"
+                + " nametag %string%[,] chat %string%[,] tablist %string% [and skin of"
+                + " %-player%] [for %-timespan%]"
     };
 
     public static void register(AppearanceService service, SkinService skins) {
@@ -74,13 +83,7 @@ public final class AppearanceSyntax {
         ExprRemainingTime.service = service;
         SyntaxRegistration.expression(
                 ExprRemainingTime.class, ch.njol.skript.util.Timespan.class, ExprRemainingTime.PATTERNS);
-        SyntaxRegistration.effect(
-                EffBatchAppearance.class,
-                "apply [skkaemok] appearance to %offlineplayer% with nametag %string%[,] chat"
-                    + " %string%[,] tablist %string% [and skin of %-player%] [for %-timespan%]",
-                "apply [skkaemok] appearance to %offlineplayer% for viewer %offlineplayer% with"
-                    + " nametag %string%[,] chat %string%[,] tablist %string% [and skin of"
-                    + " %-player%] [for %-timespan%]");
+        SyntaxRegistration.effect(EffBatchAppearance.class, BATCH_EFFECT);
         SyntaxRegistration.effect(
                 EffRequestSkin.class,
                 "request [skkaemok] skin of %offlineplayer% from username %string%",

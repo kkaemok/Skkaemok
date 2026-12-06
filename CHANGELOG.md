@@ -56,3 +56,7 @@
   the decoded skin URL or the raw base64 value.
 - Added `plain nick of %offlineplayer% [for %offlineplayer%]` (also `visible
   nick`) and the read-only `profile name of %player% for %player%`.
+- Nick, appearance and preset syntax accepts several target players. The
+  viewer, and the source of `save appearance`, stays one player. A batch of
+  changes refreshes snapshots once and each target's display once, after every
+  value is stored.

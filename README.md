@@ -96,6 +96,26 @@ send visible nick of player for {_viewer}
 send profile name of player for {_viewer}
 ```
 
+### Several targets
+
+`nick of`, `set nick of ... for <timespan>`, `apply appearance preset ... to`,
+`reset appearance of`, `apply appearance to`, `copy appearance ... to` and the
+`for all viewers` resets accept several target players. The viewer, and the
+source of `save appearance` and `copy appearance`, stays one player. Every
+target is validated and reported on its own, so one rejected name does not stop
+the others. All the changes share one snapshot update, and each target's display
+is refreshed once, after every value is stored. Setting a nickname for 50
+players therefore sends one round of packets.
+
+```skript
+set nick of all players to "Knight"
+set nick of {_team::*} for {_viewer} to "Enemy" for 30 seconds
+apply appearance preset "knight" to all players
+reset appearance of {_team::*}
+reset nick of all players
+send nick of all players
+```
+
 Names can use up to 1024 UTF-16 units of input, including formatting. After
 parsing the nickname, Skkaemok uses a grapheme-aligned profile fragment of at
 most 16 UTF-16 units and puts the remaining text into the team components. A

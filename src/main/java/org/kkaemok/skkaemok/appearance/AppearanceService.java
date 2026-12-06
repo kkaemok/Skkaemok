@@ -43,6 +43,9 @@ public final class AppearanceService implements AutoCloseable {
     private TimedOverrides temporary = new TimedOverrides();
     private BukkitTask expiryTask;
     private boolean closed;
+    private int batchDepth;
+    private final Set<UUID> pendingTargets = new LinkedHashSet<>();
+    private final Set<AppearanceScope> pendingViewers = new LinkedHashSet<>();
     private boolean started;
 
     public AppearanceService(
@@ -307,7 +310,7 @@ public final class AppearanceService implements AutoCloseable {
         ChangeResult[] combined = {
             new ChangeResult(ChangeResult.Status.UNCHANGED, "Appearance already matches.")
         };
-        snapshots.batch(
+        batch(
                 () -> {
                     for (UUID viewer : viewers) {
                         ChangeResult result =
@@ -329,10 +332,54 @@ public final class AppearanceService implements AutoCloseable {
         return remember(global, combined[0]);
     }
 
-    /** Runs several changes with one snapshot update. */
+    /**
+     * Runs several changes with one snapshot update and one display refresh per affected target
+     * (or target and viewer), sent after every change is stored. A refresh that fails here is
+     * logged; the changes themselves have already been stored and reported.
+     */
     public void batch(Runnable changes) {
         requireMain();
-        snapshots.batch(changes);
+        batchDepth++;
+        try {
+            snapshots.batch(changes);
+        } finally {
+            if (--batchDepth == 0) flushRefreshes();
+        }
+    }
+
+    private void refresh(Player target, Player viewer) {
+        if (batchDepth > 0) {
+            if (viewer == null) pendingTargets.add(target.getUniqueId());
+            else pendingViewers.add(new AppearanceScope(target.getUniqueId(), viewer.getUniqueId()));
+            return;
+        }
+        if (viewer == null) renderer.updateForAllViewers(target);
+        else renderer.updateForViewer(target, viewer);
+    }
+
+    private void flushRefreshes() {
+        List<UUID> targets = List.copyOf(pendingTargets);
+        List<AppearanceScope> pairs = List.copyOf(pendingViewers);
+        pendingTargets.clear();
+        pendingViewers.clear();
+        for (UUID id : targets) {
+            Player target = Bukkit.getPlayer(id);
+            if (target != null) refreshLogged(() -> renderer.updateForAllViewers(target));
+        }
+        for (AppearanceScope pair : pairs) {
+            if (targets.contains(pair.target())) continue;
+            Player target = Bukkit.getPlayer(pair.target()), viewer = Bukkit.getPlayer(pair.viewer());
+            if (target != null && viewer != null)
+                refreshLogged(() -> renderer.updateForViewer(target, viewer));
+        }
+    }
+
+    private void refreshLogged(Runnable refresh) {
+        try {
+            refresh.run();
+        } catch (RuntimeException ex) {
+            plugin.getLogger().log(Level.SEVERE, "Appearance was stored but its client refresh failed", ex);
+        }
     }
 
     public ChangeResult savePreset(String id, AppearanceScope scope) {
@@ -600,8 +647,8 @@ public final class AppearanceService implements AutoCloseable {
         if (fields.contains(AppearanceField.SKIN))
             skinService.commitSkin(scope.target(), scope.viewer(), value.skin());
         else if (target != null) {
-            if (scope.viewer() == null) renderer.updateForAllViewers(target);
-            else if (viewer != null) renderer.updateForViewer(target, viewer);
+            if (scope.viewer() == null) refresh(target, null);
+            else if (viewer != null) refresh(target, viewer);
         }
         snapshots.changed(scope.target(), scope.viewer());
     }

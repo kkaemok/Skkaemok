@@ -26,19 +26,24 @@ public final class ExprNick extends SimpleExpression<String> {
         return true;
     }
 
-    private AppearanceScope scope(OfflinePlayer player, Event event) {
-        OfflinePlayer recipient = viewer == null ? null : viewer.getSingle(event);
-        return player == null || (viewer != null && recipient == null)
-                ? null
-                : new AppearanceScope(player.getUniqueId(), recipient == null ? null : recipient.getUniqueId());
+    /** False when a viewer form is used and its viewer is unset. */
+    private boolean viewerSet(OfflinePlayer recipient) {
+        return viewer == null || recipient != null;
+    }
+
+    private static AppearanceScope scope(OfflinePlayer player, OfflinePlayer recipient) {
+        return new AppearanceScope(player.getUniqueId(), recipient == null ? null : recipient.getUniqueId());
     }
 
     @Override
     protected String[] get(Event event) {
-        OfflinePlayer player = target.getSingle(event);
-        AppearanceScope scope = scope(player, event);
-        if (scope == null) return new String[0];
-        return new String[] {service.resolveNickname(scope, player.getName())};
+        OfflinePlayer recipient = viewer == null ? null : viewer.getSingle(event);
+        if (!viewerSet(recipient)) return new String[0];
+        OfflinePlayer[] players = target.getArray(event);
+        String[] result = new String[players.length];
+        for (int i = 0; i < players.length; i++)
+            result[i] = service.resolveNickname(scope(players[i], recipient), players[i].getName());
+        return result;
     }
 
     @Override
@@ -52,8 +57,9 @@ public final class ExprNick extends SimpleExpression<String> {
 
     @Override
     public void change(Event event, Object[] delta, ChangeMode mode) {
-        AppearanceScope scope = scope(target.getSingle(event), event);
-        if (scope == null) {
+        OfflinePlayer recipient = viewer == null ? null : viewer.getSingle(event);
+        OfflinePlayer[] players = target.getArray(event);
+        if (players.length == 0 || !viewerSet(recipient)) {
             Skript.warning("Skkaemok: The nickname target or viewer is unset.");
             return;
         }
@@ -61,8 +67,12 @@ public final class ExprNick extends SimpleExpression<String> {
                 mode == ChangeMode.SET && delta != null && delta.length > 0
                         ? String.valueOf(delta[0])
                         : null;
-        org.kkaemok.skkaemok.skript.effect.EffAppearance.report(
-                service.setNickname(scope, value, null));
+        service.batch(
+                () -> {
+                    for (OfflinePlayer player : players)
+                        org.kkaemok.skkaemok.skript.effect.EffAppearance.report(
+                                service.setNickname(scope(player, recipient), value, null));
+                });
     }
 
     @Override
@@ -72,7 +82,7 @@ public final class ExprNick extends SimpleExpression<String> {
 
     @Override
     public boolean isSingle() {
-        return true;
+        return target.isSingle();
     }
 
     @Override

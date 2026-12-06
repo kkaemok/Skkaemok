@@ -35,34 +35,34 @@ public final class EffBatchAppearance extends Effect {
 
     @Override
     protected void execute(Event event) {
-        OfflinePlayer target = value(0, event), viewer = viewerSpecific ? value(1, event) : null;
-        if (target == null || (viewerSpecific && viewer == null)) return;
+        Object[] values = expressions[0].getArray(event);
+        OfflinePlayer viewer = viewerSpecific ? value(1, event) : null;
+        if (values.length == 0 || (viewerSpecific && viewer == null)) return;
         int offset = viewerSpecific ? 2 : 1;
         String tag = value(offset, event),
                 chat = value(offset + 1, event),
                 tab = value(offset + 2, event);
         if (tag == null || chat == null || tab == null) return;
-        AppearanceScope scope =
-                new AppearanceScope(
-                        target.getUniqueId(), viewer == null ? null : viewer.getUniqueId());
-        Player source = value(offset + 3, event);
-        SkinData skin = service.capture(scope).skin();
+        java.util.UUID viewerId = viewer == null ? null : viewer.getUniqueId();
+        SkinData sourceSkin = null;
         if (expressions[offset + 3] != null) {
+            Player source = value(offset + 3, event);
             if (source == null) return;
             var texture =
                     source.getPlayerProfile().getProperties().stream()
                             .filter(p -> p.getName().equals("textures"))
                             .findFirst();
             if (texture.isEmpty()) {
-                EffAppearance.report(
-                        service.reject(
-                                scope,
-                                ChangeResult.Status.INVALID_SKIN,
-                                "The source player has no skin texture."));
+                for (Object target : values)
+                    EffAppearance.report(
+                            service.reject(
+                                    new AppearanceScope(((OfflinePlayer) target).getUniqueId(), viewerId),
+                                    ChangeResult.Status.INVALID_SKIN,
+                                    "The source player has no skin texture."));
                 return;
             }
             var property = texture.get();
-            skin =
+            sourceSkin =
                     new SkinData(
                             property.getValue(),
                             property.getSignature(),
@@ -76,7 +76,18 @@ public final class EffBatchAppearance extends Effect {
                         : span.isInfinite()
                                 ? java.time.Duration.ofSeconds(Long.MAX_VALUE)
                                 : span.getDuration();
-        EffAppearance.report(service.apply(scope, new Appearance(tag, chat, tab, skin), duration));
+        SkinData copied = sourceSkin;
+        service.batch(
+                () -> {
+                    for (Object target : values) {
+                        AppearanceScope scope =
+                                new AppearanceScope(((OfflinePlayer) target).getUniqueId(), viewerId);
+                        // Without a skin source the stored skin is kept.
+                        SkinData skin = copied != null ? copied : service.capture(scope).skin();
+                        EffAppearance.report(
+                                service.apply(scope, new Appearance(tag, chat, tab, skin), duration));
+                    }
+                });
     }
 
     @Override

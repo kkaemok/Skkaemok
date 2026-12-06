@@ -147,3 +147,13 @@ command /plainnickcheck [<player>]:
         send visible nick of player for {_viewer}
         send "profile length: %length of profile name of player for {_viewer}%"
         reset nick of player
+
+command /multinickcheck:
+    executable by: players
+    trigger:
+        set nick of all players to "Knight"
+        send "%nick of all players%"
+        set nick of all players for player to "Enemy" for 10 seconds
+        apply appearance preset "knight" to all players
+        reset appearance of all players
+        reset nick of all players

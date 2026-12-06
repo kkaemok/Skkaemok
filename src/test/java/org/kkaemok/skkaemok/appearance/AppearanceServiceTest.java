@@ -645,4 +645,37 @@ class AppearanceServiceTest {
         assertEquals(ChangeResult.Status.INVALID_DURATION,
                 service.copyAppearance(source, global, Duration.ZERO).status());
     }
+
+    @Test
+    void batchedChangesRefreshEachTargetOnceAfterEverythingIsStored() {
+        List<UUID> ids = new ArrayList<>();
+        List<Player> players = new ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            UUID id = UUID.randomUUID();
+            ids.add(id);
+            players.add(online(id));
+        }
+        List<Integer> storedAtRefresh = new ArrayList<>();
+        doAnswer(call -> {
+            storedAtRefresh.add((int) ids.stream().filter(id -> names.raw(id, null) != null).count());
+            return null;
+        }).when(renderer).updateForAllViewers(any());
+        clearInvocations(snapshots);
+
+        service.batch(() -> {
+            for (UUID id : ids) assertTrue(service.setNickname(new AppearanceScope(id, null), "Knight", null).success());
+            // A second change to the same target inside the batch is folded into its one refresh.
+            assertTrue(service.setName(new AppearanceScope(ids.getFirst(), null), NameChannel.TABLIST, "Tab").success());
+        });
+
+        for (Player player : players) verify(renderer, times(1)).updateForAllViewers(player);
+        assertEquals(50, storedAtRefresh.size());
+        assertTrue(storedAtRefresh.stream().allMatch(count -> count == 50), "refreshes run after every store");
+        // One outer snapshot batch around the 51 changes.
+        verify(snapshots, times(52)).batch(any());
+
+        clearInvocations(renderer);
+        assertTrue(service.setNickname(new AppearanceScope(ids.getFirst(), null), "Single", null).success());
+        verify(renderer, times(1)).updateForAllViewers(players.getFirst());
+    }
 }
