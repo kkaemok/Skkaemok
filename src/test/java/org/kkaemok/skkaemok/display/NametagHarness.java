@@ -68,6 +68,12 @@ final class NametagHarness implements AutoCloseable {
     final List<Runnable> scheduled = new ArrayList<>();
     final Map<String, AtomicLong> packets = new ConcurrentHashMap<>();
     final AtomicLong profileRefreshes = new AtomicLong();
+    /** When set, every sent packet is kept with its recipient. */
+    volatile boolean capture;
+    record Sent(Player viewer, PacketWrapper<?> packet) {}
+    final List<Sent> sent = java.util.Collections.synchronizedList(new ArrayList<>());
+    /** The main scoreboard whose teams are mirrored; null means no scoreboard. */
+    volatile org.bukkit.scoreboard.Scoreboard mainScoreboard;
     final List<Player> online = new ArrayList<>();
     private final Map<UUID, Player> byId = new HashMap<>();
     private final Map<String, Player> byName = new HashMap<>();
@@ -119,7 +125,7 @@ final class NametagHarness implements AutoCloseable {
         try {
             return new NametagManager(plugin, new TabIntegration(plugin), luckPerms,
                     mock(TabCustomNameBridge.class), names, skins, tabs,
-                    new VanillaTeamService(() -> null));
+                    new VanillaTeamService(() -> mainScoreboard));
         } finally {
             PacketEvents.setAPI(previousApi);
         }
@@ -134,6 +140,8 @@ final class NametagHarness implements AutoCloseable {
                     if (argument instanceof PacketWrapper<?> wrapper) {
                         packets.computeIfAbsent(wrapper.getClass().getSimpleName(), key -> new AtomicLong())
                                 .incrementAndGet();
+                        if (capture && call.getArgument(0) instanceof Player viewer)
+                            sent.add(new Sent(viewer, wrapper));
                     }
                 }
             }
@@ -167,6 +175,7 @@ final class NametagHarness implements AutoCloseable {
             case "isOnline", "isListed", "isVisibleByDefault" -> true;
             case "canSee" -> !hidden.contains(new ClientPlayerInfo.Pair(((Player) args[0]).getUniqueId(), id));
             case "getPlayerProfile" -> profile;
+            case "getScoreboard" -> mainScoreboard;
             case "getGameMode" -> GameMode.SURVIVAL;
             case "getTrackedBy" -> Set.of();
             case "playerListName" -> listName;
@@ -226,6 +235,7 @@ final class NametagHarness implements AutoCloseable {
 
     void resetCounters() {
         packets.clear();
+        sent.clear();
         profileRefreshes.set(0);
     }
 

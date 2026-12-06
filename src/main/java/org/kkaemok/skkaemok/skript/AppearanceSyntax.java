@@ -5,6 +5,7 @@ import org.kkaemok.skkaemok.appearance.AppearanceService;
 import org.kkaemok.skkaemok.event.*;
 import org.kkaemok.skkaemok.skin.SkinService;
 import org.kkaemok.skkaemok.skript.condition.CondHasNick;
+import org.kkaemok.skkaemok.skript.condition.CondNametagHidden;
 import org.kkaemok.skkaemok.skript.effect.*;
 import org.kkaemok.skkaemok.skript.event.EvtAppearance;
 import org.kkaemok.skkaemok.skript.expression.*;
@@ -58,6 +59,10 @@ public final class AppearanceSyntax {
         SyntaxRegistration.effect(EffAppearance.class, APPEARANCE_EFFECT);
         EffResetForAllViewers.service = service;
         SyntaxRegistration.effect(EffResetForAllViewers.class, EffResetForAllViewers.PATTERNS);
+        EffNametagVisibility.service = service;
+        CondNametagHidden.service = service;
+        SyntaxRegistration.effect(EffNametagVisibility.class, EffNametagVisibility.PATTERNS);
+        SyntaxRegistration.condition(CondNametagHidden.class, CondNametagHidden.PATTERNS);
         SyntaxRegistration.effect(
                 EffBatchAppearance.class,
                 "apply [skkaemok] appearance to %offlineplayer% with nametag %string%[,] chat"

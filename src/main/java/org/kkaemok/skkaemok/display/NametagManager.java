@@ -12,6 +12,7 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTe
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.scoreboard.Team;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.kkaemok.skkaemok.integration.LuckPermsHook;
@@ -70,6 +71,8 @@ public final class NametagManager {
     private final NicknameNametag nicknameNametags = new NicknameNametag();
     private record TeamState(String entry, Component prefix, Component suffix, VanillaTeamService.TeamInfo source) { }
     private final ConcurrentHashMap<ClientPlayerInfo.Pair, TeamState> appliedTeams = new ConcurrentHashMap<>();
+    /** Session-only: target/viewer pairs whose nametag the viewer does not see. */
+    private final Set<ClientPlayerInfo.Pair> hiddenNametags = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<UUID, ActiveDisplay> activeDisplays;
     private final ConcurrentHashMap<UUID, VanillaTeamService.TeamInfo> mirroredTeamState;
     private final AtomicBoolean teamRefreshScheduled;
@@ -163,6 +166,46 @@ public final class NametagManager {
         String allocated = nicknameNametags.profileName(
                 new ClientPlayerInfo.Pair(target.getUniqueId(), viewer.getUniqueId()));
         return allocated == null ? target.getName() : allocated;
+    }
+
+    /**
+     * Hides or shows the target's nametag for one viewer through that viewer's synthetic team,
+     * which mirrors the real team with NAME_TAG_VISIBILITY set to never. The real team is not
+     * changed. The state lasts until either player leaves or the plugin is disabled.
+     */
+    public void setNametagHidden(Player target, Player viewer, boolean hidden) {
+        if (target == null || viewer == null) return;
+        if (deferToServerThread(() -> setNametagHidden(target, viewer, hidden))) return;
+        ClientPlayerInfo.Pair pair = new ClientPlayerInfo.Pair(target.getUniqueId(), viewer.getUniqueId());
+        boolean changed = hidden ? hiddenNametags.add(pair) : hiddenNametags.remove(pair);
+        if (!changed || !target.isOnline() || !viewer.isOnline()) return;
+        boolean wasManaged = appliedTeams.containsKey(pair);
+        DisplayParts parts = buildParts(new TargetContext(target), viewer);
+        applyForViewer(target, viewer, parts);
+        if (!hidden && wasManaged && !appliedTeams.containsKey(pair)) {
+            rejoinSourceTeam(viewer, target, parts.sourceTeam());
+        }
+    }
+
+    public boolean isNametagHidden(Player target, Player viewer) {
+        return target != null && viewer != null && hiddenNametags.contains(
+                new ClientPlayerInfo.Pair(target.getUniqueId(), viewer.getUniqueId()));
+    }
+
+    /**
+     * Removing a synthetic team also drops its entry from every team on that client, so the
+     * entry is put back into its real team when the viewer shows the main scoreboard.
+     */
+    private void rejoinSourceTeam(Player viewer, Player target, VanillaTeamService.TeamInfo source) {
+        if (source == null || !source.hasTeam()) return;
+        var main = vanillaTeamService.mainScoreboard();
+        if (main == null || viewer.getScoreboard() != main) return;
+        try {
+            packetApi.getPlayerManager().sendPacketSilently(viewer,
+                    createTeamPacket(source.sourceTeamName(), 3, null, Collections.singletonList(target.getName())));
+        } catch (Exception ex) {
+            plugin.getLogger().log(Level.SEVERE, "Failed to restore real team membership", ex);
+        }
     }
 
     public boolean hasClientState(Player target) {
@@ -274,6 +317,7 @@ public final class NametagManager {
         clientPlayerInfo.remove(id);
         nicknameNametags.remove(id);
         appliedTeams.keySet().removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
+        hiddenNametags.removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
         removeTeam(player);
         viewerTeams.remove(player.getUniqueId());
         activeDisplays.remove(player.getUniqueId());
@@ -297,6 +341,7 @@ public final class NametagManager {
         activeDisplays.clear();
         mirroredTeamState.clear();
         appliedTeams.clear();
+        hiddenNametags.clear();
         nicknameNametags.clear();
         teamRefreshScheduled.set(false);
     }
@@ -501,7 +546,9 @@ public final class NametagManager {
         boolean globalTemplate = useTabCustomName && viewer == null;
         String tabTemplate = globalTemplate ? tabIntegration.getCustomNameFormat() : context.viewerTabTemplate;
         Component tabList = context.tabList(tabTemplate, effectiveTablistName, !globalTemplate && !hasViewerTablistName);
-        boolean shouldManageTeam = !profileName.equals(target.getName()) || decoration.luckPerms();
+        boolean nametagHidden = viewer != null && hiddenNametags.contains(
+                new ClientPlayerInfo.Pair(target.getUniqueId(), viewer.getUniqueId()));
+        boolean shouldManageTeam = !profileName.equals(target.getName()) || decoration.luckPerms() || nametagHidden;
         boolean shouldApplyTabCustomName = viewer == null && ((nicknameActive && manageDisplay)
                 || hasGlobalTablistName
                 || teamInfo.hasDecoration());
@@ -523,7 +570,7 @@ public final class NametagManager {
                 decoration.prefix().append(nickname.prefix()),
                 nickname.suffix().append(decoration.suffix()),
                 tabCustomName,
-                teamInfo,
+                nametagHidden ? teamInfo.withNameTagVisibility(Team.OptionStatus.NEVER) : teamInfo,
                 skinManager.resolveSkin(target, viewer),
                 shouldManageTeam
         );

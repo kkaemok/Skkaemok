@@ -41,3 +41,7 @@
 - Added `reset nick of %offlineplayers% for all viewers` and
   `reset appearance of %offlineplayers% for all viewers`. They clear
   viewer-specific overrides, keep global values and refresh snapshots once.
+- Added `hide nametag of %players% from %players%`, `show nametag of %players% to
+  %players%` and `%player%'s nametag is hidden from %player%`. Hiding uses the
+  viewer's synthetic team with NAME_TAG_VISIBILITY set to never, leaves the real
+  team unchanged and lasts only for the session.

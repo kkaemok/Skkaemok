@@ -97,3 +97,14 @@ command /resetviewerscheck <player>:
         send last skkaemok change result of player
         reset appearance of player for all viewers
         reset nick of player
+
+command /hidenametagcheck <player>:
+    executable by: players
+    trigger:
+        hide nametag of player from arg-1
+        if player's nametag is hidden from arg-1:
+            send "hidden from %arg-1%"
+        wait 5 seconds
+        show nametag of player to arg-1
+        if player's nametag isn't hidden from arg-1:
+            send "shown to %arg-1%"

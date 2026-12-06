@@ -29,6 +29,11 @@ public final class VanillaTeamService {
             return sourceTeamName != null;
         }
 
+        public TeamInfo withNameTagVisibility(Team.OptionStatus visibility) {
+            return new TeamInfo(sourceTeamName, displayName, prefix, suffix, color, allowFriendlyFire,
+                    canSeeFriendlyInvisibles, visibility, collisionRule, deathMessageVisibility);
+        }
+
         public boolean hasDecoration() {
             return !prefix.equals(Component.empty())
                     || !suffix.equals(Component.empty())
@@ -63,6 +68,11 @@ public final class VanillaTeamService {
             throw new IllegalArgumentException("Main scoreboard supplier cannot be null");
         }
         this.mainScoreboard = mainScoreboard;
+    }
+
+    /** The scoreboard whose teams are mirrored, or null before the server has one. */
+    public Scoreboard mainScoreboard() {
+        return mainScoreboard.get();
     }
 
     public TeamInfo getInfo(Player player) {

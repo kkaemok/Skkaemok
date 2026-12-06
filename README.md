@@ -377,6 +377,33 @@ replace PLAYER_INFO or scoreboard-team packets can still override Skkaemok's
 result; the configured delayed reapply handles normal late updates without a
 continuous packet fight.
 
+### Hiding a nametag from one viewer
+
+```skript
+hide [skkaemok] nametag of %players% (from|for) %players%
+show [skkaemok] nametag of %players% (to|for) %players%
+%player%'s [skkaemok] nametag is hidden (from|for) %player%
+%player%'s [skkaemok] nametag (isn't|is not) hidden (from|for) %player%
+```
+
+Hiding sends the viewer its own copy of the target's team with
+NAME_TAG_VISIBILITY set to `never`. The copy mirrors the real team's prefix,
+suffix, color and other options, and the real scoreboard team is never changed.
+Other viewers are unaffected.
+
+This state is session-only. It is kept in memory and is not saved to disk. It
+ends when either player leaves, and when the plugin is disabled or the server
+restarts. Showing the nametag again removes the copy when nothing else needs
+it, and puts the target back into its real team on the viewer's client if the
+viewer uses the main scoreboard.
+
+```skript
+on join:
+    hide nametag of player from all players
+if player's nametag is hidden from {_viewer}:
+    show nametag of player to {_viewer}
+```
+
 Per-viewer chat names are applied to outgoing protocol fields that expose the
 sender or decorated display component. Skkaemok leaves signed and unsigned player message
 bodies unchanged. Server or chat plugins that bake a name into a message body

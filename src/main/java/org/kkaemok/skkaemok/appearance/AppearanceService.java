@@ -179,6 +179,15 @@ public final class AppearanceService implements AutoCloseable {
         return result;
     }
 
+    /** Session-only per-viewer nametag visibility; see {@link NametagManager#setNametagHidden}. */
+    public void setNametagHidden(Player target, Player viewer, boolean hidden) {
+        renderer.setNametagHidden(target, viewer, hidden);
+    }
+
+    public boolean isNametagHidden(Player target, Player viewer) {
+        return renderer.isNametagHidden(target, viewer);
+    }
+
     public ChangeResult lastResult(AppearanceScope scope) {
         return results.getOrDefault(
                 scope,
