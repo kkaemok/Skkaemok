@@ -306,6 +306,27 @@ original name of %player%
 The real/original expressions always return `Player#getName()`, independent of
 all Skkaemok overrides.
 
+### Lookup by nickname
+
+```skript
+[all] [skkaemok] players with nick[name] %string% [for %player%]
+[skkaemok] player with nick[name] %string% [for %player%]
+```
+
+These search online players by the nickname that `nick of` returns for the
+viewer: the viewer's override, then the global nickname, then the account name.
+Formatting is removed from the stored nickname and from the requested text, and
+the remaining visible text must match exactly, including case. The plural form
+returns every match. The single form returns no player when the nickname is
+ambiguous.
+
+```skript
+set {_knights::*} to all players with nick "Knight"
+set {_target} to player with nickname arg-1 for player
+if {_target} is not set:
+    send "No single player uses that nickname." to player
+```
+
 ## Skins
 
 ```skript

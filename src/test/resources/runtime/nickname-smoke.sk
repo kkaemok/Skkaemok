@@ -74,3 +74,15 @@ command /hasnickcheck [<player>]:
         if player has a custom nickname for {_viewer}:
             send "global nick counts for the viewer"
         reset nick of player
+
+command /nicklookupcheck [<player>]:
+    executable by: players
+    trigger:
+        set {_viewer} to arg-1 ? player
+        set nick of player to "&aKnight"
+        send "%player with nick ""Knight""%"
+        send "%all players with nickname ""Knight""%"
+        set nick of player for {_viewer} to "Stranger"
+        send "%player with nick ""Stranger"" for {_viewer}%"
+        reset nick of player for {_viewer}
+        reset nick of player

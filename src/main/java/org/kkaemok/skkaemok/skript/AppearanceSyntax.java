@@ -52,6 +52,9 @@ public final class AppearanceSyntax {
         CondHasNick.service = service;
         SyntaxRegistration.expression(ExprNick.class, String.class, NICK_EXPRESSION);
         SyntaxRegistration.condition(CondHasNick.class, CondHasNick.PATTERNS);
+        ExprPlayersWithNick.service = service;
+        SyntaxRegistration.expression(
+                ExprPlayersWithNick.class, org.bukkit.entity.Player.class, ExprPlayersWithNick.PATTERNS);
         SyntaxRegistration.effect(EffAppearance.class, APPEARANCE_EFFECT);
         SyntaxRegistration.effect(
                 EffBatchAppearance.class,

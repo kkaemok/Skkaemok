@@ -34,3 +34,7 @@
 - Added the `%offlineplayers% has [a] [custom] nick[name] [for %offlineplayer%]`
   condition and its negated form. With a viewer, a viewer-specific or a global
   nickname counts.
+- Added `[all] players with nick[name] %string% [for %player%]` and the single
+  `player with nick[name] %string% [for %player%]` lookup, which returns no
+  player when the nickname is ambiguous. Matching uses the visible text,
+  without formatting, and is case-sensitive.

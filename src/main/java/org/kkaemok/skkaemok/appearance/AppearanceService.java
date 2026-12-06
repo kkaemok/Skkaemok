@@ -163,6 +163,22 @@ public final class AppearanceService implements AutoCloseable {
                 || (scope.viewer() != null && names.raw(scope.target(), scope.viewer()) != null);
     }
 
+    /**
+     * Online players whose effective nickname for the viewer has this visible text. Formatting
+     * is removed from both sides; the comparison is exact and case-sensitive. A player without a
+     * nickname is matched by the account name, as the nick getter returns it.
+     */
+    public List<Player> playersWithNickname(String visible, UUID viewer) {
+        if (visible == null) return List.of();
+        String wanted = plain(visible);
+        List<Player> result = new ArrayList<>();
+        for (Player candidate : Bukkit.getOnlinePlayers()) {
+            AppearanceScope scope = new AppearanceScope(candidate.getUniqueId(), viewer);
+            if (wanted.equals(plain(resolveNickname(scope, candidate.getName())))) result.add(candidate);
+        }
+        return result;
+    }
+
     public ChangeResult lastResult(AppearanceScope scope) {
         return results.getOrDefault(
                 scope,

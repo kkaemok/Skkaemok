@@ -523,4 +523,25 @@ class AppearanceServiceTest {
         assertTrue(service.hasNickname(personal));
         assertTrue(service.hasNickname(new AppearanceScope(target, UUID.randomUUID())));
     }
+
+    @Test
+    void lookupByNickMatchesVisibleTextExactlyForTheViewer() {
+        Player steve = online(target), alex = online(UUID.randomUUID()), bob = online(UUID.randomUUID()),
+                carl = online(UUID.randomUUID());
+        when(carl.getName()).thenReturn("Carl");
+        bukkit.when(Bukkit::getOnlinePlayers).thenReturn(List.of(steve, alex, bob, carl));
+        AppearanceScope alexScope = new AppearanceScope(alex.getUniqueId(), null);
+        AppearanceScope bobForViewer = new AppearanceScope(bob.getUniqueId(), viewer);
+        assertTrue(service.setNickname(global, "&aKnight", null).success());
+        assertTrue(service.setNickname(alexScope, "<gradient:#fe1010:#1550ee>Knight</gradient>", null).success());
+        assertTrue(service.setNickname(bobForViewer, "Knight", null).success());
+
+        assertEquals(List.of(steve, alex), service.playersWithNickname("Knight", null));
+        assertEquals(List.of(steve, alex), service.playersWithNickname("<red>Knight", null));
+        assertEquals(List.of(steve, alex, bob), service.playersWithNickname("Knight", viewer));
+        assertEquals(List.of(), service.playersWithNickname("knight", null), "case-sensitive");
+        assertEquals(List.of(), service.playersWithNickname("Knigh", null), "exact");
+        assertEquals(List.of(carl), service.playersWithNickname("Carl", null), "account name without a nick");
+        assertEquals(List.of(), service.playersWithNickname(null, null));
+    }
 }
