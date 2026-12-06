@@ -31,3 +31,6 @@
 - Grapheme boundaries of long nicknames are cached. Nicknames of 16 units or
   fewer still skip segmentation.
 - Removing a synthetic team from a viewer no longer scans every applied team.
+- Added the `%offlineplayers% has [a] [custom] nick[name] [for %offlineplayer%]`
+  condition and its negated form. With a viewer, a viewer-specific or a global
+  nickname counts.

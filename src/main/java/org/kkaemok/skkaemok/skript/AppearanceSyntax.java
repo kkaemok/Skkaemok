@@ -4,6 +4,7 @@ import org.bukkit.OfflinePlayer;
 import org.kkaemok.skkaemok.appearance.AppearanceService;
 import org.kkaemok.skkaemok.event.*;
 import org.kkaemok.skkaemok.skin.SkinService;
+import org.kkaemok.skkaemok.skript.condition.CondHasNick;
 import org.kkaemok.skkaemok.skript.effect.*;
 import org.kkaemok.skkaemok.skript.event.EvtAppearance;
 import org.kkaemok.skkaemok.skript.expression.*;
@@ -48,7 +49,9 @@ public final class AppearanceSyntax {
         ExprNick.service = service;
         ExprChangeResult.service = service;
         ExprAppearancePresets.service = service;
+        CondHasNick.service = service;
         SyntaxRegistration.expression(ExprNick.class, String.class, NICK_EXPRESSION);
+        SyntaxRegistration.condition(CondHasNick.class, CondHasNick.PATTERNS);
         SyntaxRegistration.effect(EffAppearance.class, APPEARANCE_EFFECT);
         SyntaxRegistration.effect(
                 EffBatchAppearance.class,

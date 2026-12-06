@@ -267,6 +267,28 @@ check only the explicit override for that target/viewer pair.
 %player% does(n't| not) have [a] custom skin for %player%
 ```
 
+### Nickname condition
+
+```skript
+%offlineplayers% (has|have) [a] [custom] nick[name] [for %-offlineplayer%]
+%offlineplayers% (doesn't|does not|do not|don't) have [a] [custom] nick[name] [for %-offlineplayer%]
+```
+
+Without a viewer, only the global nickname counts. With a viewer, the condition
+is true when that viewer has its own override or when a global nickname exists,
+because the viewer sees that nickname. This differs from the nametag
+conditions above, which check only the explicit override. With several players,
+every listed player must match.
+
+```skript
+if player has a nick:
+    send "Your nickname is %nick of player%" to player
+if all players have a nickname for {_viewer}:
+    send "Everyone is disguised for you." to {_viewer}
+if {_target} doesn't have a nick for {_viewer}:
+    set nick of {_target} for {_viewer} to "Stranger"
+```
+
 ## Lookup and account-name expressions
 
 ```skript

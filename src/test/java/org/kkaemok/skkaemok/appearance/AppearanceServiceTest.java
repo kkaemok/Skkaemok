@@ -508,4 +508,19 @@ class AppearanceServiceTest {
         restarted.close();
         assertEquals("{broken", Files.readString(file));
     }
+
+    @Test
+    void nicknameCheckCountsTheGlobalValueForEveryViewer() {
+        online(target);
+        assertFalse(service.hasNickname(global));
+        assertFalse(service.hasNickname(personal));
+        assertTrue(service.setNickname(personal, "Stranger", null).success());
+        assertFalse(service.hasNickname(global));
+        assertTrue(service.hasNickname(personal));
+        assertTrue(service.setNickname(personal, null, null).success());
+        assertTrue(service.setNickname(global, "Knight", null).success());
+        assertTrue(service.hasNickname(global));
+        assertTrue(service.hasNickname(personal));
+        assertTrue(service.hasNickname(new AppearanceScope(target, UUID.randomUUID())));
+    }
 }

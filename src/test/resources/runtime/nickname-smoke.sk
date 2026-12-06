@@ -58,3 +58,19 @@ command /privateclear <player>:
     trigger:
         reset nick of player for arg-1
         send nick of player for arg-1
+
+command /hasnickcheck [<player>]:
+    executable by: players
+    trigger:
+        set {_viewer} to arg-1 ? player
+        reset nick of player
+        if player doesn't have a nick:
+            send "no nick"
+        set nick of player for {_viewer} to "Stranger"
+        if player has a nick for {_viewer}:
+            send "viewer nick counts"
+        reset nick of player for {_viewer}
+        set nick of player to "Knight"
+        if player has a custom nickname for {_viewer}:
+            send "global nick counts for the viewer"
+        reset nick of player

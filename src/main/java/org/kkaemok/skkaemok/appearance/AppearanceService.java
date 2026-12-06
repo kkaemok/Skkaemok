@@ -154,6 +154,15 @@ public final class AppearanceService implements AutoCloseable {
         return nickname != null ? nickname : accountName == null ? scope.target().toString() : accountName;
     }
 
+    /**
+     * Whether a stored nickname applies. Without a viewer only the global nickname counts; with
+     * one, the viewer's own override or the global nickname does.
+     */
+    public boolean hasNickname(AppearanceScope scope) {
+        return names.raw(scope.target(), null) != null
+                || (scope.viewer() != null && names.raw(scope.target(), scope.viewer()) != null);
+    }
+
     public ChangeResult lastResult(AppearanceScope scope) {
         return results.getOrDefault(
                 scope,
