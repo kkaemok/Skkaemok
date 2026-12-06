@@ -102,6 +102,18 @@ delete appearance preset "knight"
 set {_presets::*} to all appearance presets
 ```
 
+To remove every viewer-specific override of a player at once, reset it for all
+viewers. Global values stay. `nick` clears the three name channels; `appearance`
+also clears viewer-specific skins. Running timers for those viewer scopes end.
+All viewers are updated in one snapshot refresh, and each affected viewer gets
+one display update. The combined result is recorded as the target's global
+`last skkaemok change result`.
+
+```skript
+reset nick of player for all viewers
+reset appearance of all players for all viewers
+```
+
 For a direct batch, supply the names together. The optional skin source must be
 an online player with an available skin texture. Without it, the stored skin is
 kept. URL and username skins can be resolved first and saved in a preset.

@@ -86,3 +86,14 @@ command /nicklookupcheck [<player>]:
         send "%player with nick ""Stranger"" for {_viewer}%"
         reset nick of player for {_viewer}
         reset nick of player
+
+command /resetviewerscheck <player>:
+    executable by: players
+    trigger:
+        set nick of player to "Knight"
+        set nick of player for arg-1 to "Stranger"
+        reset nick of player for all viewers
+        send nick of player for arg-1
+        send last skkaemok change result of player
+        reset appearance of player for all viewers
+        reset nick of player

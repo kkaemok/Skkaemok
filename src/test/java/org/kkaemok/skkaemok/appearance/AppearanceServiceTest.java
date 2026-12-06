@@ -544,4 +544,43 @@ class AppearanceServiceTest {
         assertEquals(List.of(carl), service.playersWithNickname("Carl", null), "account name without a nick");
         assertEquals(List.of(), service.playersWithNickname(null, null));
     }
+
+    @Test
+    void resetForAllViewersClearsOnlyViewerOverridesInOneSnapshotUpdate() {
+        Player player = online(target);
+        UUID second = UUID.randomUUID(), timed = UUID.randomUUID();
+        Player viewerOne = online(viewer), viewerTwo = online(second), viewerThree = online(timed);
+        SkinData skin = new SkinData("texture", "signature", "test", 1);
+        assertTrue(service.setNickname(global, "Knight", null).success());
+        assertTrue(service.setNickname(personal, "Stranger", null).success());
+        assertTrue(service.setName(new AppearanceScope(target, second), NameChannel.CHAT, "Sir").success());
+        assertTrue(service.setNickname(new AppearanceScope(target, timed), "Brief", Duration.ofSeconds(30)).success());
+        assertTrue(service.setSkin(personal, skin).success());
+        clearInvocations(renderer, snapshots);
+
+        ChangeResult result = service.resetViewerOverrides(target, AppearanceService.NAMES);
+        assertEquals(ChangeResult.Status.SUCCESS, result.status());
+        assertEquals(result, service.lastResult(global));
+        assertEquals("Knight", names.raw(target, null));
+        for (UUID id : List.of(viewer, second, timed)) {
+            AppearanceScope scope = new AppearanceScope(target, id);
+            assertNull(service.capture(scope).nametag());
+            assertNull(service.capture(scope).chat());
+            assertNull(service.capture(scope).tablist());
+        }
+        assertEquals(0, service.temporaryFields(new AppearanceScope(target, timed)));
+        assertSame(skin, skins.raw(target, viewer), "a nick reset keeps the viewer's skin");
+        verify(renderer, never()).updateForAllViewers(any());
+        verify(renderer).updateForViewer(player, viewerOne);
+        verify(renderer).updateForViewer(player, viewerTwo);
+        verify(renderer).updateForViewer(player, viewerThree);
+        // One outer batch around the three per-viewer changes, so snapshots flush once.
+        verify(snapshots, times(4)).batch(any());
+
+        assertEquals(ChangeResult.Status.UNCHANGED,
+                service.resetViewerOverrides(target, AppearanceService.NAMES).status());
+        assertTrue(service.resetViewerOverrides(target, EnumSet.allOf(AppearanceField.class)).success());
+        assertNull(skins.raw(target, viewer));
+        assertEquals("Knight", names.raw(target, null));
+    }
 }

@@ -56,6 +56,8 @@ public final class AppearanceSyntax {
         SyntaxRegistration.expression(
                 ExprPlayersWithNick.class, org.bukkit.entity.Player.class, ExprPlayersWithNick.PATTERNS);
         SyntaxRegistration.effect(EffAppearance.class, APPEARANCE_EFFECT);
+        EffResetForAllViewers.service = service;
+        SyntaxRegistration.effect(EffResetForAllViewers.class, EffResetForAllViewers.PATTERNS);
         SyntaxRegistration.effect(
                 EffBatchAppearance.class,
                 "apply [skkaemok] appearance to %offlineplayer% with nametag %string%[,] chat"

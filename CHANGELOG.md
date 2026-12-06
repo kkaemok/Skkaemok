@@ -38,3 +38,6 @@
   `player with nick[name] %string% [for %player%]` lookup, which returns no
   player when the nickname is ambiguous. Matching uses the visible text,
   without formatting, and is case-sensitive.
+- Added `reset nick of %offlineplayers% for all viewers` and
+  `reset appearance of %offlineplayers% for all viewers`. They clear
+  viewer-specific overrides, keep global values and refresh snapshots once.

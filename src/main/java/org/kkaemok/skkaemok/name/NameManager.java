@@ -122,6 +122,11 @@ public final class NameManager {
         storage.save(nicknames);
     }
 
+    /** Viewers holding their own override for the target. */
+    public java.util.Set<UUID> viewers(UUID target) {
+        return viewerNames == null ? java.util.Set.of() : viewerNames.viewersWith(NameChannel.NAMETAG, target);
+    }
+
     public String raw(UUID target, UUID viewer) {
         return viewer == null
                 ? nicknames.get(target)

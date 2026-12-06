@@ -119,6 +119,11 @@ public final class ChatNameManager {
         storage.save(chatNames);
     }
 
+    /** Viewers holding their own override for the target. */
+    public java.util.Set<UUID> viewers(UUID target) {
+        return viewerNames == null ? java.util.Set.of() : viewerNames.viewersWith(NameChannel.CHAT, target);
+    }
+
     public String raw(UUID target, UUID viewer) {
         return viewer == null
                 ? chatNames.get(target)

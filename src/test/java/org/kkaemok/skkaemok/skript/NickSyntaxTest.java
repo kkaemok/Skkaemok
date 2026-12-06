@@ -43,4 +43,16 @@ class NickSyntaxTest {
             assertTrue(SkriptPatterns.matching(EFFECT, "delete " + changed).isEmpty());
         }
     }
+
+    @Test
+    void resetForAllViewersHasItsOwnPatterns() {
+        String[] reset = org.kkaemok.skkaemok.skript.effect.EffResetForAllViewers.PATTERNS;
+        assertEquals(List.of(0), SkriptPatterns.matching(reset, "reset nick of player for all viewers"));
+        assertEquals(List.of(1),
+                SkriptPatterns.matching(reset, "reset skkaemok appearance of all players for all viewers"));
+        assertEquals(List.of(), SkriptPatterns.matching(reset, "reset nick of player for {_viewer}"));
+        assertEquals(List.of(), SkriptPatterns.matching(EFFECT, "reset appearance of player for all viewers"));
+        assertEquals(List.of(),
+                SkriptPatterns.matching(AppearanceSyntax.NICK_EXPRESSION, "nick of player for all viewers"));
+    }
 }

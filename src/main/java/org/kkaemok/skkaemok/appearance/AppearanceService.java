@@ -23,7 +23,7 @@ import java.util.logging.Level;
 
 /** Validates complete changes before touching state, then publishes one client refresh. */
 public final class AppearanceService implements AutoCloseable {
-    private static final Set<AppearanceField> NAMES =
+    public static final Set<AppearanceField> NAMES =
             Set.of(AppearanceField.NAMETAG, AppearanceField.CHAT, AppearanceField.TABLIST);
     private final JavaPlugin plugin;
     private final NameManager names;
@@ -246,6 +246,61 @@ public final class AppearanceService implements AutoCloseable {
 
     public ChangeResult reset(AppearanceScope scope) {
         return apply(scope, Appearance.EMPTY, null);
+    }
+
+    /**
+     * Clears the viewer-specific overrides of these fields for every viewer of the target and
+     * keeps the global values. Each viewer scope is a normal validated change, and all of them
+     * share one snapshot update. The combined result is also recorded for the global scope.
+     */
+    public ChangeResult resetViewerOverrides(UUID target, Set<AppearanceField> fields) {
+        requireMain();
+        AppearanceScope global = new AppearanceScope(target, null);
+        if (closed)
+            return remember(
+                    global, new ChangeResult(ChangeResult.Status.CLOSED, "Skkaemok is disabled."));
+        Set<UUID> viewers = new LinkedHashSet<>();
+        for (var field : fields)
+            switch (field) {
+                case NAMETAG -> viewers.addAll(names.viewers(target));
+                case CHAT -> viewers.addAll(chat.viewers(target));
+                case TABLIST -> viewers.addAll(tabs.viewers(target));
+                case SKIN -> viewers.addAll(skins.viewers(target));
+            }
+        for (var key : temporary.keys())
+            if (key.scope().target().equals(target)
+                    && key.scope().viewer() != null
+                    && fields.contains(key.field())) viewers.add(key.scope().viewer());
+        String cause = fields.equals(NAMES) ? "nickname" : "appearance";
+        ChangeResult[] combined = {
+            new ChangeResult(ChangeResult.Status.UNCHANGED, "Appearance already matches.")
+        };
+        snapshots.batch(
+                () -> {
+                    for (UUID viewer : viewers) {
+                        ChangeResult result =
+                                change(
+                                        new AppearanceScope(target, viewer),
+                                        Appearance.EMPTY,
+                                        fields,
+                                        null,
+                                        cause,
+                                        false);
+                        // The first failure wins; otherwise any real change reports success.
+                        if (!result.success()) {
+                            if (combined[0].success()) combined[0] = result;
+                        } else if (result.status() == ChangeResult.Status.SUCCESS
+                                && combined[0].status() == ChangeResult.Status.UNCHANGED)
+                            combined[0] = result;
+                    }
+                });
+        return remember(global, combined[0]);
+    }
+
+    /** Runs several changes with one snapshot update. */
+    public void batch(Runnable changes) {
+        requireMain();
+        snapshots.batch(changes);
     }
 
     public ChangeResult savePreset(String id, AppearanceScope scope) {

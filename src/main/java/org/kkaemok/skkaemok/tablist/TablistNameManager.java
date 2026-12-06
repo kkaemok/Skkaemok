@@ -107,6 +107,11 @@ public final class TablistNameManager {
         storage.save(tablistNames);
     }
 
+    /** Viewers holding their own override for the target. */
+    public java.util.Set<UUID> viewers(UUID target) {
+        return viewerNames == null ? java.util.Set.of() : viewerNames.viewersWith(NameChannel.TABLIST, target);
+    }
+
     public String raw(UUID target, UUID viewer) {
         return viewer == null
                 ? tablistNames.get(target)

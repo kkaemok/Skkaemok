@@ -160,6 +160,12 @@ public final class SkinManager {
         }
     }
 
+    /** Viewers holding their own skin override for the target. */
+    public java.util.Set<UUID> viewers(UUID target) {
+        var entries = viewerSkins.get(target);
+        return entries == null ? java.util.Set.of() : java.util.Set.copyOf(entries.keySet());
+    }
+
     public SkinData raw(UUID target, UUID viewer) {
         if (viewer == null) return skins.get(target);
         var entries = viewerSkins.get(target);
