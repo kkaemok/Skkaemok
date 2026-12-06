@@ -61,8 +61,8 @@ public final class ExprNick extends SimpleExpression<String> {
                 mode == ChangeMode.SET && delta != null && delta.length > 0
                         ? String.valueOf(delta[0])
                         : null;
-        var result = service.setNickname(scope, value, null);
-        if (!result.success()) Skript.warning("Skkaemok: " + result.message());
+        org.kkaemok.skkaemok.skript.effect.EffAppearance.report(
+                service.setNickname(scope, value, null));
     }
 
     @Override

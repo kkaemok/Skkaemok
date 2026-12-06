@@ -45,10 +45,21 @@ public final class PlayerSyncListener implements Listener {
         this.chatNameService = chatNameService;
     }
 
+    /**
+     * Paper fires PlayerJoinEvent after the joining player is registered by name but before
+     * it broadcasts the joining player's PLAYER_INFO entry (PlayerList#placeNewPlayer, checked
+     * for 1.21.5 through 1.21.11 and 26.x). Reserving at LOWEST moves any nickname fragment
+     * that equals the joining account name before another listener can show or list the
+     * player, so no viewer ever holds two list entries with the same profile name.
+     */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void reserveJoiningName(PlayerJoinEvent event) {
+        nametagManager.reserveAccountName(event.getPlayer());
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onJoin(PlayerJoinEvent event) {
         Player viewer = event.getPlayer();
-        nametagManager.reserveAccountName(viewer);
         if (skinService != null) skinService.applyStoredSkin(viewer);
         chatNameService.applyStoredChatName(viewer);
         applyNicknameToJoinMessage(event, viewer);

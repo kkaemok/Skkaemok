@@ -50,12 +50,13 @@ public final class EffAppearance extends Effect {
             if (id != null) report(service.deletePreset(id));
             return;
         }
-        boolean viewerSpecific = pattern % 2 == 1;
+        boolean viewerSpecific = pattern == 10 || (pattern < 9 && pattern % 2 == 1);
+        boolean nick = pattern < 2 || pattern >= 9;
         int targetIndex = pattern == 4 || pattern == 5 ? 1 : 0;
         OfflinePlayer target = value(targetIndex, event);
         OfflinePlayer viewer = viewerSpecific ? value(targetIndex + 1, event) : null;
         if (target == null || (viewerSpecific && viewer == null)) {
-            if (pattern < 2) Skript.warning("Skkaemok: The nickname target or viewer is unset.");
+            if (nick) Skript.warning("Skkaemok: The nickname target or viewer is unset.");
             return;
         }
         AppearanceScope scope =
@@ -63,13 +64,15 @@ public final class EffAppearance extends Effect {
                         target.getUniqueId(), viewer == null ? null : viewer.getUniqueId());
         int offset = targetIndex + (viewerSpecific ? 2 : 1);
         switch (pattern) {
-            case 0, 1 -> {
-                String nick = value(offset, event);
-                if (nick == null) {
+            case 0, 1, 9, 10 -> {
+                String value = value(offset, event);
+                if (value == null) {
                     Skript.warning("Skkaemok: The nickname value is unset.");
                     return;
                 }
-                result = service.setNickname(scope, nick, duration(offset + 1, event));
+                result =
+                        service.setNickname(
+                                scope, value, pattern >= 9 ? null : duration(offset + 1, event));
             }
             case 2, 3 -> {
                 String id = value(offset, event);
@@ -87,7 +90,7 @@ public final class EffAppearance extends Effect {
         report(result);
     }
 
-    static void report(ChangeResult result) {
+    public static void report(ChangeResult result) {
         if (!result.success()) Skript.warning("Skkaemok: " + result.message());
     }
 

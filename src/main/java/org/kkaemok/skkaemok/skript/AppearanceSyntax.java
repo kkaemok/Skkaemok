@@ -12,6 +12,34 @@ import org.skriptlang.skript.bukkit.registration.BukkitSyntaxInfos;
 public final class AppearanceSyntax {
     private AppearanceSyntax() {}
 
+    /** The viewer form comes first so a viewer is never parsed as part of the target. */
+    public static final String[] NICK_EXPRESSION = {
+        "[skkaemok] nick of %offlineplayer% for %offlineplayer%",
+        "[skkaemok] nick of %offlineplayer%"
+    };
+
+    /**
+     * Patterns 9 and 10 keep {@code set nick of X to Y} on this effect. Skript turns
+     * {@code set <changer> to <unset value>} into a DELETE, so routing the plain form through
+     * the changer would clear a nickname when a variable is unset. Reset and delete still use
+     * {@link ExprNick}. The timed patterns end in a mandatory timespan, so they never overlap
+     * with patterns 9 and 10.
+     */
+    public static final String[] APPEARANCE_EFFECT = {
+        "set [skkaemok] nick of %offlineplayer% to %string% for %timespan%",
+        "set [skkaemok] nick of %offlineplayer% for %offlineplayer% to %string% for %timespan%",
+        "save [skkaemok] appearance of %offlineplayer% as [preset] %string%",
+        "save [skkaemok] appearance of %offlineplayer% for %offlineplayer% as [preset] %string%",
+        "apply [skkaemok] appearance preset %string% to %offlineplayer% [for %-timespan%]",
+        "apply [skkaemok] appearance preset %string% to %offlineplayer% for viewer %offlineplayer%"
+                + " [for %-timespan%]",
+        "reset [skkaemok] appearance of %offlineplayer%",
+        "reset [skkaemok] appearance of %offlineplayer% for %offlineplayer%",
+        "delete [skkaemok] appearance preset %string%",
+        "set [skkaemok] nick of %offlineplayer% to %string%",
+        "set [skkaemok] nick of %offlineplayer% for %offlineplayer% to %string%"
+    };
+
     public static void register(AppearanceService service, SkinService skins) {
         SyntaxRegistration.results(service);
         EffRequestSkin.service = skins;
@@ -20,25 +48,8 @@ public final class AppearanceSyntax {
         ExprNick.service = service;
         ExprChangeResult.service = service;
         ExprAppearancePresets.service = service;
-        SyntaxRegistration.expression(
-                ExprNick.class,
-                String.class,
-                "[skkaemok] nick of %offlineplayer% for %offlineplayer%",
-                "[skkaemok] nick of %offlineplayer%");
-        // Skript's change effects handle ordinary set, reset and delete via ExprNick.
-        SyntaxRegistration.effect(
-                EffAppearance.class,
-                "set [skkaemok] nick of %offlineplayer% to %string% for %timespan%",
-                "set [skkaemok] nick of %offlineplayer% for %offlineplayer% to %string% for %timespan%",
-                "save [skkaemok] appearance of %offlineplayer% as [preset] %string%",
-                "save [skkaemok] appearance of %offlineplayer% for %offlineplayer% as [preset]"
-                    + " %string%",
-                "apply [skkaemok] appearance preset %string% to %offlineplayer% [for %-timespan%]",
-                "apply [skkaemok] appearance preset %string% to %offlineplayer% for viewer"
-                    + " %offlineplayer% [for %-timespan%]",
-                "reset [skkaemok] appearance of %offlineplayer%",
-                "reset [skkaemok] appearance of %offlineplayer% for %offlineplayer%",
-                "delete [skkaemok] appearance preset %string%");
+        SyntaxRegistration.expression(ExprNick.class, String.class, NICK_EXPRESSION);
+        SyntaxRegistration.effect(EffAppearance.class, APPEARANCE_EFFECT);
         SyntaxRegistration.effect(
                 EffBatchAppearance.class,
                 "apply [skkaemok] appearance to %offlineplayer% with nametag %string%[,] chat"

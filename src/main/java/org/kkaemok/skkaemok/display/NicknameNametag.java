@@ -8,10 +8,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
-/** Allocates protocol names and their visible fragments on the server thread. */
+/**
+ * Allocates protocol names and their visible fragments on the server thread.
+ * The maps are deliberately unsynchronized; {@link #checkThread()} fails fast when
+ * a caller reaches them from another thread instead of corrupting them silently.
+ */
 final class NicknameNametag {
     private static final int PROFILE_LIMIT = 16;
     private static final Pattern GRAPHEME = Pattern.compile("\\X");
@@ -23,9 +28,28 @@ final class NicknameNametag {
 
     private final Map<UUID, Map<String, UUID>> entries = new HashMap<>();
     private final Map<ClientPlayerInfo.Pair, Allocation> profiles = new HashMap<>();
+    private final BooleanSupplier ownerThread;
+
+    /** Confines the allocator to the constructing thread (the server thread in production). */
+    NicknameNametag() {
+        Thread owner = Thread.currentThread();
+        this.ownerThread = () -> Thread.currentThread() == owner;
+    }
+
+    NicknameNametag(BooleanSupplier ownerThread) {
+        this.ownerThread = ownerThread;
+    }
+
+    private void checkThread() {
+        if (!ownerThread.getAsBoolean())
+            throw new IllegalStateException(
+                    "Nickname profile allocation must run on the server thread, not "
+                            + Thread.currentThread().getName());
+    }
 
     Parts resolve(ClientPlayerInfo.Pair pair, String account, Component nickname,
                   Predicate<String> otherAccount) {
+        checkThread();
         if (nickname == null) {
             release(pair);
             return new Parts(Component.empty(), account, Component.empty());
@@ -107,7 +131,15 @@ final class NicknameNametag {
         if (names.isEmpty()) entries.remove(pair.viewer());
     }
 
+    /** The profile name currently allocated for the pair, or null when it uses its account name. */
+    String profileName(ClientPlayerInfo.Pair pair) {
+        checkThread();
+        Allocation allocation = profiles.get(pair);
+        return allocation == null ? null : allocation.parts().profileName();
+    }
+
     List<ClientPlayerInfo.Pair> conflicts(UUID target, String account) {
+        checkThread();
         String name = key(account);
         return entries.entrySet().stream()
                 .filter(view -> view.getValue().containsKey(name))
@@ -117,12 +149,14 @@ final class NicknameNametag {
     }
 
     void remove(UUID player) {
+        checkThread();
         profiles.keySet().stream()
                 .filter(pair -> pair.target().equals(player) || pair.viewer().equals(player))
                 .toList().forEach(this::release);
     }
 
     void clear() {
+        checkThread();
         entries.clear();
         profiles.clear();
     }

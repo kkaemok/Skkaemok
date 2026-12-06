@@ -124,14 +124,27 @@ public final class NametagManager {
     }
 
     public void updateForAllViewers(Player target) {
+        if (deferToServerThread(() -> updateForAllViewers(target))) return;
         applyForAllViewers(target, true);
     }
 
     public void refreshDecorations(Player target) {
+        if (deferToServerThread(() -> refreshDecorations(target))) return;
         applyForAllViewers(target, false);
     }
 
+    /**
+     * Profile allocation state is confined to the server thread. Calls from LuckPerms,
+     * PacketEvents or other plugin threads are re-run there, as refreshVanillaTeams does.
+     */
+    private boolean deferToServerThread(Runnable task) {
+        if (Bukkit.isPrimaryThread()) return false;
+        if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, task);
+        return true;
+    }
+
     public void reserveAccountName(Player joining) {
+        if (deferToServerThread(() -> reserveAccountName(joining))) return;
         for (var pair : nicknameNametags.conflicts(joining.getUniqueId(), joining.getName())) {
             Player target = Bukkit.getPlayer(pair.target());
             Player viewer = Bukkit.getPlayer(pair.viewer());
@@ -141,11 +154,23 @@ public final class NametagManager {
         }
     }
 
+    /**
+     * The 16-unit profile name this viewer's client receives for the target. It can be a
+     * formatting-only token. Returns null off the server thread, where allocations are not readable.
+     */
+    public String profileName(Player target, Player viewer) {
+        if (target == null || viewer == null || !Bukkit.isPrimaryThread()) return null;
+        String allocated = nicknameNametags.profileName(
+                new ClientPlayerInfo.Pair(target.getUniqueId(), viewer.getUniqueId()));
+        return allocated == null ? target.getName() : allocated;
+    }
+
     public boolean hasClientState(Player target) {
         return target != null && clientPlayerInfo.hasState(target.getUniqueId());
     }
 
     public void updateNativeProfile(Player target, com.destroystokyo.paper.profile.PlayerProfile profile) {
+        if (deferToServerThread(() -> updateNativeProfile(target, profile))) return;
         for (Player viewer : Bukkit.getOnlinePlayers()) {
             DisplayParts parts = buildParts(target, viewer);
             clientPlayerInfo.prepare(target, viewer, parts.profileName(), parts.tabListName(), parts.skinData(), profile);
@@ -156,6 +181,7 @@ public final class NametagManager {
     }
 
     public void updateForViewer(Player target, Player viewer) {
+        if (deferToServerThread(() -> updateForViewer(target, viewer))) return;
         if (target == null || viewer == null || !target.isOnline() || !viewer.isOnline()) {
             return;
         }
@@ -233,6 +259,7 @@ public final class NametagManager {
         if (player == null) {
             return;
         }
+        if (deferToServerThread(() -> removePlayer(player))) return;
         UUID id = player.getUniqueId();
         BukkitTask globalTask = globalPriorityTasks.remove(id);
         if (globalTask != null) globalTask.cancel();
