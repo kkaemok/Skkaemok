@@ -611,4 +611,38 @@ class AppearanceServiceTest {
         assertNull(service.remaining(global, all), "after expiry nothing is timed");
         assertEquals("Knight", names.raw(target, null));
     }
+
+    @Test
+    void copyingAppearanceUsesThePresetPathAndResetRestoresTheOriginal() {
+        UUID sourceId = UUID.randomUUID();
+        online(target);
+        online(sourceId);
+        AppearanceScope source = new AppearanceScope(sourceId, null);
+        SkinData skin = new SkinData("texture", "signature", "test", 1);
+        assertTrue(service.apply(source, new Appearance("Knight", "Sir Knight", null, skin), null).success());
+        assertTrue(service.setName(global, NameChannel.TABLIST, "Own tab").success());
+        fired.clear();
+
+        assertTrue(service.copyAppearance(source, global, null).success());
+        Appearance copied = service.capture(global);
+        assertEquals(new Appearance("Knight", "Sir Knight", null, skin).nametag(), copied.nametag());
+        assertEquals("Sir Knight", copied.chat());
+        assertNull(copied.tablist(), "a missing source value restores inheritance");
+        assertSame(skin, copied.skin());
+        assertEquals("copy", ((AppearanceChangeEvent) fired.getFirst()).getCause());
+
+        assertTrue(service.copyAppearance(source, personal, Duration.ofSeconds(10)).success());
+        assertEquals("Knight", service.capture(personal).nametag());
+        now.addAndGet(11_000);
+        service.expire();
+        assertEquals(Appearance.EMPTY.nametag(), service.capture(personal).nametag(), "timed copy expires");
+
+        assertTrue(service.reset(global).success());
+        assertNull(service.capture(global).nametag());
+        assertNull(service.capture(global).skin());
+        assertEquals("Knight", service.capture(source).nametag(), "the source is untouched");
+
+        assertEquals(ChangeResult.Status.INVALID_DURATION,
+                service.copyAppearance(source, global, Duration.ZERO).status());
+    }
 }

@@ -118,3 +118,15 @@ command /remainingcheck:
         reset nick of player
         if remaining nick time of player is not set:
             send "not timed"
+
+command /copyappearancecheck <player>:
+    executable by: players
+    trigger:
+        set nick of player to "Knight"
+        copy appearance of player to arg-1
+        send nick of arg-1
+        copy appearance of player to arg-1 for viewer player for 10 seconds
+        send remaining appearance time of arg-1 for player
+        reset appearance of arg-1
+        reset appearance of arg-1 for player
+        reset nick of player

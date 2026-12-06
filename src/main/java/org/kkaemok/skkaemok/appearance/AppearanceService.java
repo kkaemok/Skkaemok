@@ -390,6 +390,21 @@ public final class AppearanceService implements AutoCloseable {
                         false);
     }
 
+    /**
+     * Copies the source scope's raw overrides (names and skin) to the target scope, exactly as
+     * saving them as a preset and applying it would. Missing values restore inheritance.
+     */
+    public ChangeResult copyAppearance(
+            AppearanceScope source, AppearanceScope target, Duration duration) {
+        return change(
+                target,
+                capture(source),
+                EnumSet.allOf(AppearanceField.class),
+                duration,
+                "copy",
+                false);
+    }
+
     public ChangeResult validate(
             AppearanceScope scope,
             Appearance proposed,

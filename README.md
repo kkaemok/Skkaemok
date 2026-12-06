@@ -114,6 +114,29 @@ reset nick of player for all viewers
 reset appearance of all players for all viewers
 ```
 
+To copy one player's appearance to others, use `copy appearance`. It copies the
+raw nickname, chat-name, tablist-name and skin overrides in one validated
+change, the same way saving a preset and applying it would. A value the source
+does not override restores inheritance on the target. `reset appearance`
+restores the target's own account appearance, and a timed copy restores the
+previous values when it expires. With a viewer, the source's overrides for that
+viewer are copied into the targets' overrides for that viewer.
+
+```skript
+copy [skkaemok] appearance of %offlineplayer% to %offlineplayers% [for %timespan%]
+copy [skkaemok] appearance of %offlineplayer% to %offlineplayers% for viewer %offlineplayer% [for %timespan%]
+```
+
+The viewer needs the `viewer` keyword, like `apply appearance preset`. After a
+bare `for`, a variable could be either a viewer or a duration, so that position
+is always read as the duration.
+
+```skript
+copy appearance of {_leader} to {_team::*}
+copy appearance of {_leader} to player for 30 seconds
+copy appearance of {_leader} to player for viewer {_viewer} for 1 minute
+```
+
 For a direct batch, supply the names together. The optional skin source must be
 an online player with an available skin texture. Without it, the stored skin is
 kept. URL and username skins can be resolved first and saved in a preset.

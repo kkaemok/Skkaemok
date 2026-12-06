@@ -63,6 +63,8 @@ public final class AppearanceSyntax {
         CondNametagHidden.service = service;
         SyntaxRegistration.effect(EffNametagVisibility.class, EffNametagVisibility.PATTERNS);
         SyntaxRegistration.condition(CondNametagHidden.class, CondNametagHidden.PATTERNS);
+        EffCopyAppearance.service = service;
+        SyntaxRegistration.effect(EffCopyAppearance.class, EffCopyAppearance.PATTERNS);
         ExprRemainingTime.service = service;
         SyntaxRegistration.expression(
                 ExprRemainingTime.class, ch.njol.skript.util.Timespan.class, ExprRemainingTime.PATTERNS);

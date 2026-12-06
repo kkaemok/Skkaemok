@@ -48,3 +48,6 @@
 - Added `remaining nick time of %offlineplayer% [for %offlineplayer%]` and
   `remaining appearance time of ...`. They return a timespan, or nothing when the
   current value is not temporary.
+- Added `copy appearance of %offlineplayer% to %offlineplayers% [for viewer
+  %offlineplayer%] [for %timespan%]`. It copies nick, chat, tablist and skin in
+  one validated change, the same way as applying a preset.
