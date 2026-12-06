@@ -583,4 +583,32 @@ class AppearanceServiceTest {
         assertNull(skins.raw(target, viewer));
         assertEquals("Knight", names.raw(target, null));
     }
+
+    @Test
+    void remainingTimeFollowsTheCurrentTemporaryLayer() {
+        online(target);
+        Set<AppearanceField> nick = EnumSet.of(AppearanceField.NAMETAG);
+        Set<AppearanceField> all = EnumSet.allOf(AppearanceField.class);
+        assertNull(service.remaining(global, nick));
+        assertTrue(service.setNickname(global, "Knight", null).success());
+        assertNull(service.remaining(global, nick), "a permanent nickname has no remaining time");
+
+        assertTrue(service.setNickname(global, "Brief", Duration.ofSeconds(30)).success());
+        now.addAndGet(10_000);
+        assertEquals(Duration.ofSeconds(20), service.remaining(global, nick));
+        assertEquals(Duration.ofSeconds(20), service.remaining(personal, nick), "the viewer sees the global timer");
+
+        assertTrue(service.setNickname(personal, "Private", Duration.ofSeconds(5)).success());
+        assertEquals(Duration.ofSeconds(5), service.remaining(personal, nick));
+        assertTrue(service.setNickname(personal, "Permanent", null).success());
+        assertNull(service.remaining(personal, nick), "a viewer's own permanent value is not timed");
+
+        assertTrue(service.setSkin(global, new SkinData("texture", "signature", "test", 1)).success());
+        assertTrue(service.apply(global, new Appearance("A", "B", "C", null), Duration.ofSeconds(60)).success());
+        assertEquals(Duration.ofSeconds(60), service.remaining(global, all));
+        now.addAndGet(61_000);
+        service.expire();
+        assertNull(service.remaining(global, all), "after expiry nothing is timed");
+        assertEquals("Knight", names.raw(target, null));
+    }
 }

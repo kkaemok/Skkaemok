@@ -188,6 +188,24 @@ public final class AppearanceService implements AutoCloseable {
         return renderer.isNametagHidden(target, viewer);
     }
 
+    /**
+     * Time until the latest of these fields' current temporary values ends, or null if none of
+     * them is temporary. A viewer scope without its own value for a field follows the global
+     * timer, because that is what the viewer sees.
+     */
+    public Duration remaining(AppearanceScope scope, Set<AppearanceField> fields) {
+        Appearance own = scope.viewer() == null ? null : capture(scope);
+        Long latest = null;
+        for (var field : fields) {
+            Long at = temporary.expiresAt(new TimedOverrides.Key(scope, field));
+            if (at == null && own != null && own.value(field) == null)
+                at = temporary.expiresAt(
+                        new TimedOverrides.Key(new AppearanceScope(scope.target(), null), field));
+            if (at != null && (latest == null || at > latest)) latest = at;
+        }
+        return latest == null ? null : Duration.ofMillis(Math.max(0, latest - now.getAsLong()));
+    }
+
     public ChangeResult lastResult(AppearanceScope scope) {
         return results.getOrDefault(
                 scope,

@@ -45,3 +45,6 @@
   %players%` and `%player%'s nametag is hidden from %player%`. Hiding uses the
   viewer's synthetic team with NAME_TAG_VISIBILITY set to never, leaves the real
   team unchanged and lasts only for the session.
+- Added `remaining nick time of %offlineplayer% [for %offlineplayer%]` and
+  `remaining appearance time of ...`. They return a timespan, or nothing when the
+  current value is not temporary.

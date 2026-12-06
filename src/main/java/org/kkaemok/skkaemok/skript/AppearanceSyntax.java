@@ -63,6 +63,9 @@ public final class AppearanceSyntax {
         CondNametagHidden.service = service;
         SyntaxRegistration.effect(EffNametagVisibility.class, EffNametagVisibility.PATTERNS);
         SyntaxRegistration.condition(CondNametagHidden.class, CondNametagHidden.PATTERNS);
+        ExprRemainingTime.service = service;
+        SyntaxRegistration.expression(
+                ExprRemainingTime.class, ch.njol.skript.util.Timespan.class, ExprRemainingTime.PATTERNS);
         SyntaxRegistration.effect(
                 EffBatchAppearance.class,
                 "apply [skkaemok] appearance to %offlineplayer% with nametag %string%[,] chat"

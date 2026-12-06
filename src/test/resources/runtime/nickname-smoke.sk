@@ -108,3 +108,13 @@ command /hidenametagcheck <player>:
         show nametag of player to arg-1
         if player's nametag isn't hidden from arg-1:
             send "shown to %arg-1%"
+
+command /remainingcheck:
+    executable by: players
+    trigger:
+        set nick of player to "Disguised" for 30 seconds
+        send "%remaining nick time of player%"
+        send "%remaining appearance duration of player%"
+        reset nick of player
+        if remaining nick time of player is not set:
+            send "not timed"

@@ -50,6 +50,12 @@ public final class TimedOverrides {
         return stack == null ? null : stack.layers.getLast().value();
     }
 
+    /** When the current temporary value of this field ends, or null if it is not temporary. */
+    public Long expiresAt(Key key) {
+        Stack stack = stacks.get(key);
+        return stack == null ? null : stack.layers.getLast().expiresAt();
+    }
+
     public Map<Key, Object> expire(long now) {
         Map<Key, Object> updates = new LinkedHashMap<>();
         for (var iterator = stacks.entrySet().iterator(); iterator.hasNext(); ) {

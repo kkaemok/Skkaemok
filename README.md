@@ -132,6 +132,28 @@ works while players are offline. Temporary changes end on plugin disable or
 server restart; recovery data restores their base values after an interrupted
 shutdown.
 
+The remaining time of a temporary change is a timespan, or nothing when the
+current value is not temporary:
+
+```skript
+[the] (remaining|left) [skkaemok] nick (time|duration) of %offlineplayer% [for %offlineplayer%]
+[the] (remaining|left) [skkaemok] appearance (time|duration) of %offlineplayer% [for %offlineplayer%]
+```
+
+The nick form follows the nametag channel, which is what `nick of` returns. The
+appearance form returns the longest remaining time among the nametag, chat,
+tablist and skin. Each field counts the layer that is currently shown, so the
+result is the time until the current value changes. With a viewer, a field
+without its own viewer value follows the global timer. Expiry runs once per
+second, so the result can be zero briefly before the value is restored.
+
+```skript
+set nick of player to "Disguised" for 30 seconds
+send "Disguise ends in %remaining nick time of player%" to player
+if remaining appearance time of player for {_viewer} is not set:
+    send "No temporary appearance." to {_viewer}
+```
+
 Presets are stored in `appearance-presets.json`. Existing name and skin files
 keep their formats. Offline edits use player UUIDs and take effect on join.
 
