@@ -9,10 +9,15 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class ViewerNameManager {
-    private Runnable changeListener = () -> {};
+    private NameChangeListener changeListener = NameChangeListener.NONE;
 
     public void setChangeListener(Runnable listener) {
-        changeListener = listener == null ? () -> {} : listener;
+        changeListener = NameChangeListener.of(listener);
+    }
+
+    /** Receives the changed target and viewer scope instead of a bare notification. */
+    public void setScopedChangeListener(NameChangeListener listener) {
+        changeListener = listener == null ? NameChangeListener.NONE : listener;
     }
 
     private final ViewerNameStorage storage;
@@ -65,7 +70,7 @@ public final class ViewerNameManager {
                         .put(viewer.getUniqueId(), value);
         if (value.equals(previous)) return;
         saveNow();
-        changeListener.run();
+        changeListener.changed(target.getUniqueId(), viewer.getUniqueId());
     }
 
     public void reset(NameChannel channel, Player target, Player viewer) {
@@ -81,12 +86,12 @@ public final class ViewerNameManager {
             values.get(channel).remove(target.getUniqueId(), viewers);
         }
         saveNow();
-        changeListener.run();
+        changeListener.changed(target.getUniqueId(), viewer.getUniqueId());
     }
 
     public void reload() {
         replaceWith(storage.load());
-        changeListener.run();
+        changeListener.changed(null, null);
     }
 
     public void saveNow() {
@@ -107,6 +112,21 @@ public final class ViewerNameManager {
                         targetEntry.getKey(), new ConcurrentHashMap<>(targetEntry.getValue()));
             }
         }
+    }
+
+    /** Viewers holding an override of this channel for the target. */
+    public java.util.Set<UUID> viewersWith(NameChannel channel, UUID target) {
+        Map<UUID, String> entries = values.get(channel).get(target);
+        return entries == null ? java.util.Set.of() : java.util.Set.copyOf(entries.keySet());
+    }
+
+    /** Targets for which this viewer holds an override of the channel. */
+    public java.util.Set<UUID> targetsFor(NameChannel channel, UUID viewer) {
+        java.util.Set<UUID> targets = new java.util.HashSet<>();
+        values.get(channel).forEach((target, viewers) -> {
+            if (viewers.containsKey(viewer)) targets.add(target);
+        });
+        return targets;
     }
 
     public String raw(NameChannel channel, UUID target, UUID viewer) {
@@ -130,6 +150,6 @@ public final class ViewerNameManager {
         } catch (java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }
-        changeListener.run();
+        changeListener.changed(target, viewer);
     }
 }

@@ -55,15 +55,15 @@ final class NametagHarness implements AutoCloseable {
         org.kkaemok.skkaemok.support.PacketTestApi.initialize();
     }
 
-    final MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class);
+    final MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, withSettings().stubOnly());
     final YamlConfiguration config = new YamlConfiguration();
-    final JavaPlugin plugin = mock(JavaPlugin.class);
+    final JavaPlugin plugin = mock(JavaPlugin.class, withSettings().stubOnly());
     ViewerNameManager viewerNames;
     NameManager names;
     TablistNameManager tabs;
     SkinManager skins;
     LuckPermsHook luckPerms;
-    final BukkitScheduler scheduler = mock(BukkitScheduler.class);
+    final BukkitScheduler scheduler = mock(BukkitScheduler.class, withSettings().stubOnly());
     final AtomicBoolean primaryThread = new AtomicBoolean(true);
     final List<Runnable> scheduled = new ArrayList<>();
     final Map<String, AtomicLong> packets = new ConcurrentHashMap<>();
@@ -92,13 +92,13 @@ final class NametagHarness implements AutoCloseable {
         for (NameChannel channel : NameChannel.values()) empty.put(channel, new HashMap<>());
         when(viewerStorage.load()).thenReturn(empty);
         viewerNames = new ViewerNameManager(viewerStorage);
-        names = new NameManager(mock(NameStorage.class), viewerNames);
+        names = new NameManager(mock(NameStorage.class, withSettings().stubOnly()), viewerNames);
         tabs = new TablistNameManager(mock(TablistNameStorage.class), viewerNames);
         skins = new SkinManager(mock(SkinStorage.class), mock(ViewerSkinStorage.class));
 
         bukkit.when(Bukkit::isPrimaryThread).thenAnswer(call -> primaryThread.get());
         bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
-        bukkit.when(Bukkit::getPluginManager).thenReturn(mock(PluginManager.class));
+        bukkit.when(Bukkit::getPluginManager).thenReturn(mock(PluginManager.class, withSettings().stubOnly()));
         bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(call -> List.copyOf(online));
         bukkit.when(() -> Bukkit.getPlayer(any(UUID.class)))
                 .thenAnswer(call -> byId.get(call.getArgument(0, UUID.class)));
@@ -152,29 +152,66 @@ final class NametagHarness implements AutoCloseable {
         return api;
     }
 
+    /**
+     * Players are plain proxies rather than Mockito mocks: the benchmark makes millions of
+     * calls, and a mock's argument matching would dominate the measurement.
+     */
     Player join(String name) {
         UUID id = UUID.nameUUIDFromBytes(name.getBytes());
-        Player player = mock(Player.class, withSettings().stubOnly());
-        PlayerProfile profile = mock(PlayerProfile.class, withSettings().stubOnly());
-        when(profile.getProperties()).thenReturn(Set.of());
-        when(player.getUniqueId()).thenReturn(id);
-        when(player.getName()).thenReturn(name);
-        when(player.isOnline()).thenReturn(true);
-        when(player.canSee(any(Player.class))).thenReturn(true);
-        when(player.isListed(any(Player.class))).thenReturn(true);
-        when(player.isVisibleByDefault()).thenReturn(true);
-        when(player.getPlayerProfile()).thenReturn(profile);
-        when(player.getGameMode()).thenReturn(GameMode.SURVIVAL);
-        when(player.getTrackedBy()).thenReturn(Set.of());
-        when(player.playerListName()).thenReturn(net.kyori.adventure.text.Component.text(name));
-        doAnswer(call -> {
-            profileRefreshes.incrementAndGet();
-            return null;
-        }).when(player).hidePlayer(any(), any(Player.class));
+        PlayerProfile profile = proxy(PlayerProfile.class, (method, args) ->
+                method.getName().equals("getProperties") ? Set.of() : null);
+        net.kyori.adventure.text.Component listName = net.kyori.adventure.text.Component.text(name);
+        Player player = proxy(Player.class, (method, args) -> switch (method.getName()) {
+            case "getUniqueId" -> id;
+            case "getName" -> name;
+            case "isOnline", "isListed", "isVisibleByDefault" -> true;
+            case "canSee" -> !hidden.contains(new ClientPlayerInfo.Pair(((Player) args[0]).getUniqueId(), id));
+            case "getPlayerProfile" -> profile;
+            case "getGameMode" -> GameMode.SURVIVAL;
+            case "getTrackedBy" -> Set.of();
+            case "playerListName" -> listName;
+            case "hidePlayer" -> {
+                profileRefreshes.incrementAndGet();
+                yield null;
+            }
+            default -> null;
+        });
         online.add(player);
         byId.put(id, player);
         byName.put(name.toLowerCase(Locale.ROOT), player);
         return player;
+    }
+
+    /** Target/viewer pairs for which canSee returns false. */
+    final Set<ClientPlayerInfo.Pair> hidden = ConcurrentHashMap.newKeySet();
+
+    @FunctionalInterface
+    interface Handler {
+        Object handle(java.lang.reflect.Method method, Object[] args);
+    }
+
+    @SuppressWarnings("unchecked")
+    static <T> T proxy(Class<T> type, Handler handler) {
+        Object[] self = new Object[1];
+        self[0] = java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
+                (instance, method, args) -> {
+                    switch (method.getName()) {
+                        case "equals": return instance == args[0];
+                        case "hashCode": return System.identityHashCode(instance);
+                        case "toString": return type.getSimpleName() + "@" + System.identityHashCode(instance);
+                        default:
+                    }
+                    Object result = handler.handle(method, args);
+                    if (result != null || !method.getReturnType().isPrimitive()) return result;
+                    Class<?> returned = method.getReturnType();
+                    if (returned == boolean.class) return false;
+                    if (returned == void.class) return null;
+                    if (returned == long.class) return 0L;
+                    if (returned == double.class) return 0D;
+                    if (returned == float.class) return 0F;
+                    return 0;
+                });
+        return (T) self[0];
     }
 
     void runScheduled() {

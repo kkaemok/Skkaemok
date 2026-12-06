@@ -171,8 +171,9 @@ public final class NametagManager {
 
     public void updateNativeProfile(Player target, com.destroystokyo.paper.profile.PlayerProfile profile) {
         if (deferToServerThread(() -> updateNativeProfile(target, profile))) return;
+        TargetContext context = new TargetContext(target);
         for (Player viewer : Bukkit.getOnlinePlayers()) {
-            DisplayParts parts = buildParts(target, viewer);
+            DisplayParts parts = buildParts(context, viewer);
             clientPlayerInfo.prepare(target, viewer, parts.profileName(), parts.tabListName(), parts.skinData(), profile);
         }
         target.setPlayerProfile(profile);
@@ -185,9 +186,10 @@ public final class NametagManager {
         if (target == null || viewer == null || !target.isOnline() || !viewer.isOnline()) {
             return;
         }
-        DisplayParts globalParts = buildParts(target, null);
+        TargetContext context = new TargetContext(target);
+        DisplayParts globalParts = buildParts(context, null);
         rememberActiveDisplay(target, globalParts);
-        applyForViewer(target, viewer, buildParts(target, viewer));
+        applyForViewer(target, viewer, buildParts(context, viewer));
         schedulePriorityReapply(target, viewer);
     }
 
@@ -227,12 +229,13 @@ public final class NametagManager {
         if (target == null || !target.isOnline()) {
             return;
         }
-        DisplayParts globalParts = buildParts(target, null);
+        TargetContext context = new TargetContext(target);
+        DisplayParts globalParts = buildParts(context, null);
         rememberActiveDisplay(target, globalParts);
         applyTabCustomName(target, globalParts);
 
         for (Player viewer : Bukkit.getOnlinePlayers()) {
-            applyForViewer(target, viewer, buildParts(target, viewer));
+            applyForViewer(target, viewer, buildParts(context, viewer));
         }
         discardUnusedTeamName(target);
 
@@ -329,12 +332,13 @@ public final class NametagManager {
             }
             changedPlayers.add(target);
 
-            DisplayParts globalParts = buildParts(target, null);
+            TargetContext context = new TargetContext(target);
+            DisplayParts globalParts = buildParts(context, null);
             mirroredTeamState.put(playerId, globalParts.sourceTeam());
             applyTabCustomName(target, globalParts);
 
             for (Player viewer : Bukkit.getOnlinePlayers()) {
-                DisplayParts parts = buildParts(target, viewer);
+                DisplayParts parts = buildParts(context, viewer);
                 if (parts.manageTeam()) {
                     updateTeamForViewer(viewer, target, parts.profileName(), parts.prefix(), parts.suffix(), parts.sourceTeam());
                 } else {
@@ -411,43 +415,92 @@ public final class NametagManager {
         }
     }
 
-    private DisplayParts buildParts(Player target, Player viewer) {
-        VanillaTeamService.TeamInfo teamInfo = vanillaTeamService.getInfo(target);
-        String customName = nameManager.getRawNickname(target, viewer);
-        if (customName == null) customName = nameManager.getRawNickname(target);
-        boolean nicknameActive = customName != null;
-        boolean hasGlobalTablistName = tablistNameManager.hasTablistName(target);
-        boolean hasViewerTablistName = viewer != null && tablistNameManager.hasTablistName(target, viewer);
-        boolean hasTablistName = hasGlobalTablistName || hasViewerTablistName;
-        boolean useTabCustomName = tabIntegration.shouldUseTabCustomTabName();
+    /**
+     * Everything in a display update that does not depend on the viewer: vanilla team,
+     * LuckPerms meta and the nametag template, the global nickname component, and the
+     * composed tablist component for viewers without their own tablist override.
+     */
+    private final class TargetContext {
+        final Player target;
+        final VanillaTeamService.TeamInfo teamInfo;
+        final DisplayDecoration decoration;
+        final boolean manageDisplay;
+        final boolean useTabCustomName;
+        final boolean hasGlobalTablistName;
+        final String globalNickname;
+        final String globalTablistName;
+        final String viewerTabTemplate;
+        private Component globalNicknameComponent;
+        private Component sharedViewerTabList;
 
-        DisplayDecoration decoration = resolveDecoration(target, teamInfo);
-        boolean manageDisplay = tabIntegration.shouldManageDisplay();
-        String effectiveTablistName = tablistNameManager.resolveTablistName(target, viewer);
+        TargetContext(Player target) {
+            this.target = target;
+            teamInfo = vanillaTeamService.getInfo(target);
+            decoration = resolveDecoration(target, teamInfo);
+            manageDisplay = tabIntegration.shouldManageDisplay();
+            useTabCustomName = tabIntegration.shouldUseTabCustomTabName();
+            hasGlobalTablistName = tablistNameManager.hasTablistName(target);
+            globalNickname = nameManager.getRawNickname(target);
+            globalTablistName = tablistNameManager.resolveTablistName(target, null);
+            viewerTabTemplate = plugin.getConfig().getString("output.tablist", TablistPresentation.DEFAULT_TEMPLATE);
+        }
+
+        Component nickname(String raw) {
+            if (raw != globalNickname) return formatter.parseNickname(raw);
+            if (globalNicknameComponent == null) globalNicknameComponent = formatter.parseNickname(raw);
+            return globalNicknameComponent;
+        }
+
+        Component tabList(String template, String effectiveName, boolean shared) {
+            if (shared && sharedViewerTabList != null) return sharedViewerTabList;
+            Component composed = TablistPresentation.compose(
+                    template,
+                    teamInfo.prefix(),
+                    decoration.luckPermsPrefix(),
+                    formatter.parseNickname(effectiveName),
+                    decoration.luckPermsSuffix(),
+                    teamInfo.suffix(),
+                    Component.text(target.getName()),
+                    teamInfo.color(),
+                    formatter::parseOutput
+            );
+            if (shared) sharedViewerTabList = composed;
+            return composed;
+        }
+    }
+
+    private DisplayParts buildParts(Player target, Player viewer) {
+        return buildParts(new TargetContext(target), viewer);
+    }
+
+    private DisplayParts buildParts(TargetContext context, Player viewer) {
+        Player target = context.target;
+        VanillaTeamService.TeamInfo teamInfo = context.teamInfo;
+        String viewerName = viewer == null ? null : nameManager.getRawNickname(target, viewer);
+        String customName = viewerName != null ? viewerName : context.globalNickname;
+        boolean nicknameActive = customName != null;
+        boolean hasGlobalTablistName = context.hasGlobalTablistName;
+        String viewerTablistName = viewer == null ? null : tablistNameManager.getRawTablistName(target, viewer);
+        boolean hasViewerTablistName = viewerTablistName != null;
+        boolean hasTablistName = hasGlobalTablistName || hasViewerTablistName;
+        boolean useTabCustomName = context.useTabCustomName;
+
+        DisplayDecoration decoration = context.decoration;
+        boolean manageDisplay = context.manageDisplay;
+        String effectiveTablistName = hasViewerTablistName ? viewerTablistName : context.globalTablistName;
         boolean shouldUseCustomProfileName = nicknameActive && manageDisplay;
         NicknameNametag.Parts nickname = viewer == null
                 ? new NicknameNametag.Parts(Component.empty(), target.getName(), Component.empty())
                 : nicknameNametags.resolve(
                         new ClientPlayerInfo.Pair(target.getUniqueId(), viewer.getUniqueId()),
                         target.getName(),
-                        shouldUseCustomProfileName ? formatter.parseNickname(customName) : null,
+                        shouldUseCustomProfileName ? context.nickname(customName) : null,
                         candidate -> conflictsWithOtherOnlinePlayer(target, candidate));
         String profileName = nickname.profileName();
 
-        String tabTemplate = useTabCustomName && viewer == null
-                ? tabIntegration.getCustomNameFormat()
-                : plugin.getConfig().getString("output.tablist", TablistPresentation.DEFAULT_TEMPLATE);
-        Component tabList = TablistPresentation.compose(
-                tabTemplate,
-                teamInfo.prefix(),
-                decoration.luckPermsPrefix(),
-                formatter.parseNickname(effectiveTablistName),
-                decoration.luckPermsSuffix(),
-                teamInfo.suffix(),
-                Component.text(target.getName()),
-                teamInfo.color(),
-                formatter::parseOutput
-        );
+        boolean globalTemplate = useTabCustomName && viewer == null;
+        String tabTemplate = globalTemplate ? tabIntegration.getCustomNameFormat() : context.viewerTabTemplate;
+        Component tabList = context.tabList(tabTemplate, effectiveTablistName, !globalTemplate && !hasViewerTablistName);
         boolean shouldManageTeam = !profileName.equals(target.getName()) || decoration.luckPerms();
         boolean shouldApplyTabCustomName = viewer == null && ((nicknameActive && manageDisplay)
                 || hasGlobalTablistName
@@ -665,8 +718,12 @@ public final class NametagManager {
             return;
         }
         sendTeamRemovePacket(viewer, teamName);
-        appliedTeams.keySet().removeIf(pair -> pair.viewer().equals(viewer.getUniqueId())
-                && teamName.equals(teamNames.get(pair.target())));
+        // Each synthetic team belongs to one target, so only that pair's state is stale.
+        for (var entry : teamNames.entrySet()) {
+            if (teamName.equals(entry.getValue())) {
+                appliedTeams.remove(new ClientPlayerInfo.Pair(entry.getKey(), viewer.getUniqueId()));
+            }
+        }
         if (teams.isEmpty()) {
             viewerTeams.remove(viewer.getUniqueId(), teams);
         }

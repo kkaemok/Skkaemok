@@ -1,6 +1,7 @@
 package org.kkaemok.skkaemok.chat;
 
 import org.bukkit.entity.Player;
+import org.kkaemok.skkaemok.name.NameChangeListener;
 import org.kkaemok.skkaemok.name.NameChannel;
 import org.kkaemok.skkaemok.name.ViewerNameManager;
 import org.kkaemok.skkaemok.storage.ChatNameStorage;
@@ -10,10 +11,15 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class ChatNameManager {
-    private Runnable changeListener = () -> {};
+    private NameChangeListener changeListener = NameChangeListener.NONE;
 
     public void setChangeListener(Runnable listener) {
-        changeListener = listener == null ? () -> {} : listener;
+        changeListener = NameChangeListener.of(listener);
+    }
+
+    /** Receives the changed target and viewer scope instead of a bare notification. */
+    public void setScopedChangeListener(NameChangeListener listener) {
+        changeListener = listener == null ? NameChangeListener.NONE : listener;
     }
 
     private final ConcurrentHashMap<UUID, String> chatNames;
@@ -75,7 +81,7 @@ public final class ChatNameManager {
         }
         chatNames.put(player.getUniqueId(), chatName);
         saveNow();
-        changeListener.run();
+        changeListener.changed(player.getUniqueId(), null);
     }
 
     public void setChatName(Player player, Player viewer, String chatName) {
@@ -90,7 +96,7 @@ public final class ChatNameManager {
         }
         chatNames.remove(player.getUniqueId());
         saveNow();
-        changeListener.run();
+        changeListener.changed(player.getUniqueId(), null);
     }
 
     public void resetChatName(Player player, Player viewer) {
@@ -106,7 +112,7 @@ public final class ChatNameManager {
     public void reload() {
         chatNames.clear();
         chatNames.putAll(storage.load());
-        changeListener.run();
+        changeListener.changed(null, null);
     }
 
     public void saveNow() {
@@ -133,6 +139,6 @@ public final class ChatNameManager {
         } catch (java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }
-        changeListener.run();
+        changeListener.changed(target, null);
     }
 }

@@ -206,7 +206,7 @@ public final class Skkaemok extends JavaPlugin {
                     if (player != null) {
                         chatNameService.applyStoredChatName(player);
                         nametagManager.refreshDecorations(player);
-                        nameSnapshots.refresh();
+                        nameSnapshots.refresh(uuid);
                     }
                 });
 
@@ -383,7 +383,7 @@ public final class Skkaemok extends JavaPlugin {
         }
         nametagManager.refreshVanillaTeams();
 
-        boolean namesChanged = false;
+        Set<UUID> namesChanged = new HashSet<>();
         Set<UUID> onlinePlayers = new HashSet<>();
         for (var player : Bukkit.getOnlinePlayers()) {
             UUID playerId = player.getUniqueId();
@@ -392,11 +392,11 @@ public final class Skkaemok extends JavaPlugin {
             VanillaTeamService.TeamInfo previous = chatTeamStates.put(playerId, current);
             if (!current.equals(previous) && chatNameService != null) {
                 chatNameService.applyStoredChatName(player);
-                namesChanged = true;
+                namesChanged.add(playerId);
             }
         }
         chatTeamStates.keySet().retainAll(onlinePlayers);
-        if (namesChanged && nameSnapshots != null) nameSnapshots.refresh();
+        if (nameSnapshots != null) nameSnapshots.batch(() -> namesChanged.forEach(nameSnapshots::refresh));
     }
 
     private void registerCommands() {

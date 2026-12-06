@@ -23,3 +23,11 @@
 - `set nick of X to Y` with an unset value no longer clears the nickname. Like
   the timed form, it warns and changes nothing. Reset and delete still clear it.
 - Regenerated `gradlew.bat` to match the official Gradle 9.3.1 wrapper.
+- Name snapshots are updated incrementally. A change re-reads only the
+  affected player, or player and viewer pair, and changes made inside one batch
+  produce a single update.
+- Nametag and tab list display work that does not depend on the viewer is
+  computed once per target instead of once per viewer.
+- Grapheme boundaries of long nicknames are cached. Nicknames of 16 units or
+  fewer still skip segmentation.
+- Removing a synthetic team from a viewer no longer scans every applied team.

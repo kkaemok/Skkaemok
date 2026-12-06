@@ -476,7 +476,7 @@ public final class AppearanceService implements AutoCloseable {
             if (scope.viewer() == null) renderer.updateForAllViewers(target);
             else if (viewer != null) renderer.updateForViewer(target, viewer);
         }
-        snapshots.refresh();
+        snapshots.changed(scope.target(), scope.viewer());
     }
 
     private boolean restoreRaw(

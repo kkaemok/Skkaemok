@@ -29,6 +29,13 @@ final class NicknameNametag {
     private final Map<UUID, Map<String, UUID>> entries = new HashMap<>();
     private final Map<ClientPlayerInfo.Pair, Allocation> profiles = new HashMap<>();
     private final BooleanSupplier ownerThread;
+    // Grapheme ends per plain nickname, so a change seen by many viewers is segmented once.
+    private final Map<String, int[]> graphemeEnds = new java.util.LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, int[]> eldest) {
+            return size() > 256;
+        }
+    };
 
     /** Confines the allocator to the constructing thread (the server thread in production). */
     NicknameNametag() {
@@ -62,7 +69,7 @@ final class NicknameNametag {
         }
 
         boolean accountNickname = nickname.equals(Component.text(account));
-        Parts parts = split(nickname, candidate -> (accountNickname || !account.equals(candidate))
+        Parts parts = split(nickname, this::graphemeEnds, candidate -> (accountNickname || !account.equals(candidate))
                 && available(pair, candidate, otherAccount));
         if (parts == null) {
             // The vanilla text renderer consumes these legacy formatting codes.
@@ -82,7 +89,13 @@ final class NicknameNametag {
         return parts;
     }
 
-    private static Parts split(Component nickname, Predicate<String> available) {
+    private int[] graphemeEnds(String plain) {
+        return graphemeEnds.computeIfAbsent(plain,
+                text -> GRAPHEME.matcher(text).results().mapToInt(match -> match.end()).toArray());
+    }
+
+    static Parts split(Component nickname, java.util.function.Function<String, int[]> graphemes,
+                       Predicate<String> available) {
         Component compact = nickname.compact();
         if (!(compact instanceof TextComponent text) || !text.style().isEmpty()
                 || !text.children().isEmpty()) return null;
@@ -92,13 +105,13 @@ final class NicknameNametag {
             return new Parts(Component.empty(), plain, Component.empty());
         }
 
-        List<Integer> ends = GRAPHEME.matcher(plain).results().map(match -> match.end()).toList();
+        int[] ends = graphemes.apply(plain);
         int start = 0;
         int endIndex = 0;
         for (int nextStart : ends) {
-            while (endIndex < ends.size() && ends.get(endIndex) - start <= PROFILE_LIMIT) endIndex++;
-            if (endIndex > 0 && ends.get(endIndex - 1) > start) {
-                int end = ends.get(endIndex - 1);
+            while (endIndex < ends.length && ends[endIndex] - start <= PROFILE_LIMIT) endIndex++;
+            if (endIndex > 0 && ends[endIndex - 1] > start) {
+                int end = ends[endIndex - 1];
                 String middle = plain.substring(start, end);
                 if (!middle.isBlank() && available.test(middle)) {
                     return new Parts(Component.text(plain.substring(0, start)), middle,
@@ -157,6 +170,7 @@ final class NicknameNametag {
 
     void clear() {
         checkThread();
+        graphemeEnds.clear();
         entries.clear();
         profiles.clear();
     }

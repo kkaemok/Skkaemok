@@ -8,10 +8,15 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class NameManager {
-    private Runnable changeListener = () -> {};
+    private NameChangeListener changeListener = NameChangeListener.NONE;
 
     public void setChangeListener(Runnable listener) {
-        changeListener = listener == null ? () -> {} : listener;
+        changeListener = NameChangeListener.of(listener);
+    }
+
+    /** Receives the changed target and viewer scope instead of a bare notification. */
+    public void setScopedChangeListener(NameChangeListener listener) {
+        changeListener = listener == null ? NameChangeListener.NONE : listener;
     }
 
     private final ConcurrentHashMap<UUID, String> nicknames;
@@ -63,7 +68,7 @@ public final class NameManager {
         }
         nicknames.put(player.getUniqueId(), nickname);
         saveNow();
-        changeListener.run();
+        changeListener.changed(player.getUniqueId(), null);
     }
 
     public void setNickname(Player player, Player viewer, String nickname) {
@@ -78,7 +83,7 @@ public final class NameManager {
         }
         nicknames.remove(player.getUniqueId());
         saveNow();
-        changeListener.run();
+        changeListener.changed(player.getUniqueId(), null);
     }
 
     public void resetNickname(Player player, Player viewer) {
@@ -110,7 +115,7 @@ public final class NameManager {
     public void reload() {
         nicknames.clear();
         nicknames.putAll(storage.load());
-        changeListener.run();
+        changeListener.changed(null, null);
     }
 
     public void saveNow() {
@@ -137,6 +142,6 @@ public final class NameManager {
         } catch (java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }
-        changeListener.run();
+        changeListener.changed(target, null);
     }
 }
