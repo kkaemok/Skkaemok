@@ -9,6 +9,10 @@ Skkaemok is a Java addon for Skript on Paper. It controls player nametags,
 tablist names, chat names, and skins, including values that differ for each
 viewer.
 
+In-game test results with screenshots are on the
+[wiki](https://github.com/kkaemok/Skkaemok/wiki). Its pages live in `wiki/`
+and are published by the `Publish wiki` workflow when they change on `main`.
+
 ## Requirements
 
 - Java 21 or newer (use the Java version required by your server)
