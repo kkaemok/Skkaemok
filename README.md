@@ -48,6 +48,9 @@ accept nametag and chat-name aliases, including viewer-specific names. Real acco
 names, UUIDs, selectors, and fake score holders keep their native behavior. Command
 completion offers the full usable nickname, including names longer than 16
 characters. Quote names containing spaces, such as `/tp "Knight of Eclipse"`.
+Suggestions stop once a space is typed inside an unclosed quote, because the
+client parses the first word on its own. Type the first word, such as
+`/tp "Knight`, and press Tab to complete the full name.
 Aliases use the nickname's visible text and exclude LuckPerms and scoreboard
 decorations. If two visible players share a nickname, use their account names.
 This command integration needs source-aware Brigadier parsing (verified on Paper
