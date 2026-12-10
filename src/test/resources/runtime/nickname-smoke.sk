@@ -80,10 +80,13 @@ command /nicklookupcheck [<player>]:
     trigger:
         set {_viewer} to arg-1 ? player
         set nick of player to "&aKnight"
-        send "%player with nick ""Knight""%"
-        send "%all players with nickname ""Knight""%"
+        set {_match} to player with nick "Knight"
+        send "single: %{_match}%"
+        set {_matches::*} to all players with nickname "Knight"
+        send "all: %{_matches::*}%"
         set nick of player for {_viewer} to "Stranger"
-        send "%player with nick ""Stranger"" for {_viewer}%"
+        set {_private} to player with nick "Stranger" for {_viewer}
+        send "viewer: %{_private}%"
         reset nick of player for {_viewer}
         reset nick of player
 
