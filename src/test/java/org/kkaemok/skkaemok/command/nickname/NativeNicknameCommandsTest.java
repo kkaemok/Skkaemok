@@ -115,14 +115,112 @@ class NativeNicknameCommandsTest {
                 () -> dispatcher.execute("tp " + longName, "Duplicate"));
         assertThrows(com.mojang.brigadier.exceptions.CommandSyntaxException.class,
                 () -> dispatcher.execute("tp " + longName, "Hidden"));
-        assertEquals(List.of(longName), dispatcher.getCompletionSuggestions(
-                        dispatcher.parse("tp TheLeg", "Alice")).join().getList().stream()
-                .map(com.mojang.brigadier.suggestion.Suggestion::getText).toList());
-        assertTrue(dispatcher.getCompletionSuggestions(dispatcher.parse("tp TheLeg", "Duplicate"))
-                .join().isEmpty());
-        assertTrue(dispatcher.getCompletionSuggestions(dispatcher.parse("tp TheLeg", "Hidden"))
-                .join().isEmpty());
         adapter.restore();
+        adapter.install(dispatcher.getRoot(), source -> new NameIndex(List.of(
+                new NameIndex.Identity(STEVE, "Steve", longName, Set.of(longName), Component.text(longName),
+                        !"Hidden".equals(viewer(source))))), ignored -> {});
+        assertEquals(List.of(longName), texts(dispatcher, "tp TheLeg", source("Alice", "Steve")));
+        assertEquals(List.of(), texts(dispatcher, "tp TheLeg", source("Hidden", "Steve")));
+        adapter.restore();
+    }
+
+    @Test void nicknamesReplaceOnlyTheNamesTheNativeProviderOffers() throws Exception {
+        UUID alex = UUID.randomUUID();
+        CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();
+        // Like /deop: the provider offers operators only, filtered by the typed prefix.
+        dispatcher.register(literal("deop").then(argument("targets", nativeType("GameProfileArgument", "gameProfile"))
+                .suggests((context, builder) -> {
+                    if ("steve".startsWith(builder.getRemainingLowerCase())) builder.suggest("Steve");
+                    return builder.buildFuture();
+                }).executes(context -> 1)));
+        var adapter = new NativeBrigadierAdapter();
+        adapter.install(dispatcher.getRoot(), source -> new NameIndex(List.of(
+                new NameIndex.Identity(STEVE, "Steve", "Knight", Set.of("Knight"), Component.text("Knight"), true),
+                new NameIndex.Identity(alex, "Alex", "Sir Alex", Set.of("Sir Alex"), Component.text("Sir Alex"), true))), ignored -> {});
+        Object viewer = source("Alice", "Steve", "Alex");
+        assertEquals(List.of("Knight"), texts(dispatcher, "deop ", viewer));
+        assertEquals(List.of("Knight"), texts(dispatcher, "deop kn", viewer));
+        assertEquals(List.of(), texts(dispatcher, "deop Ste", viewer), "account names stay hidden");
+        assertEquals(List.of(), texts(dispatcher, "deop Sir", viewer), "the provider did not offer Alex");
+        adapter.restore();
+    }
+
+    @Test void entityNamesMatchLikeVanillaAndOfferTheCrosshairEntity() throws Exception {
+        String looked = "2f4ec88d-4a49-378f-8af7-7a1101c5c2c4";
+        CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();
+        dispatcher.register(literal("kill").then(argument("targets", nativeType("EntityArgument", "entities")).executes(context -> 1)));
+        dispatcher.register(literal("msg").then(argument("targets", nativeType("EntityArgument", "players")).executes(context -> 1)));
+        var adapter = new NativeBrigadierAdapter();
+        adapter.install(dispatcher.getRoot(), source -> new NameIndex(List.of(
+                new NameIndex.Identity(STEVE, "Steve", "Night_Bot", Set.of("Night_Bot"), Component.text("x"), true))),
+                source -> looked, ignored -> {});
+        Object viewer = source("Alice", "Steve", "Gradient_Bot");
+        assertEquals(List.of("Gradient_Bot", "Night_Bot"), texts(dispatcher, "kill bot", viewer));
+        assertEquals(List.of(), texts(dispatcher, "kill rad", viewer));
+        assertEquals(List.of(looked), texts(dispatcher, "kill 2f4e", viewer));
+        assertTrue(texts(dispatcher, "kill ", viewer).containsAll(List.of(looked, "@e", "Night_Bot", "Gradient_Bot")));
+        assertFalse(texts(dispatcher, "kill ", viewer).contains("Steve"));
+        assertFalse(texts(dispatcher, "msg ", viewer).contains(looked), "players-only arguments never list entities");
+        assertFalse(texts(dispatcher, "kill @", viewer).contains(looked));
+        adapter.restore();
+    }
+
+    @Test void repliesToNameArgumentsLeaveSiblingSuggestionsToTheClient() throws Exception {
+        CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();
+        var entity = nativeType("EntityArgument", "entities");
+        dispatcher.register(literal("tp").then(argument("targets", entity).executes(context -> 1))
+                .then(argument("location", nativeType("coordinates.Vec3Argument", "vec3")).executes(context -> 1)));
+        dispatcher.register(literal("op").then(argument("targets", nativeType("GameProfileArgument", "gameProfile"))
+                .suggests((context, builder) -> builder.suggest("Steve").buildFuture()).executes(context -> 1)));
+        var adapter = new NativeBrigadierAdapter();
+        adapter.install(dispatcher.getRoot(), source -> new NameIndex(List.of(
+                new NameIndex.Identity(STEVE, "Steve", "Knight", Set.of("Knight"), Component.text("x"), true))), ignored -> {});
+        Object viewer = source("Alice", "Steve");
+        assertTrue(texts(dispatcher, "tp ", viewer).contains("~"), "the server's own reply suggests coordinates");
+        var reply = adapter.localNameSuggestions("/tp ", viewer, provider -> true).join().getList().stream()
+                .map(com.mojang.brigadier.suggestion.Suggestion::getText).toList();
+        assertTrue(reply.contains("Knight"));
+        assertTrue(reply.contains("@a"));
+        assertFalse(reply.contains("~"));
+        assertFalse(reply.contains("Steve"));
+        assertNull(adapter.localNameSuggestions("/op ", viewer, provider -> true), "native requests keep the full reply");
+        adapter.restore();
+    }
+
+    private static final Map<Object, String> VIEWERS = Collections.synchronizedMap(new IdentityHashMap<>());
+
+    /** A suggestion source like the server's: it lists online players and coordinates. */
+    private static Object source(String viewer, String... players) throws Exception {
+        Class<?> type = Class.forName("net.minecraft.commands.SharedSuggestionProvider");
+        Class<?> permissions = Class.forName("net.minecraft.commands.PermissionSource");
+        Object proxy = java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type, permissions}, (self, method, args) -> {
+            if (method.getName().equals("getOnlinePlayerNames")) return List.of(players);
+            if (method.getName().startsWith("hasPermission")) return true; // an operator, who may use selectors
+            if (method.isDefault()) return java.lang.reflect.InvocationHandler.invokeDefault(self, method, args);
+            return switch (method.getName()) {
+                case "equals" -> self == args[0];
+                case "hashCode" -> System.identityHashCode(self);
+                case "toString" -> viewer;
+                default -> {
+                    Class<?> result = method.getReturnType();
+                    if (result == boolean.class) yield false;
+                    if (result == Set.class) yield Set.of();
+                    if (Collection.class.isAssignableFrom(result)) yield List.of();
+                    if (result == java.util.stream.Stream.class) yield java.util.stream.Stream.empty();
+                    if (result == java.util.concurrent.CompletableFuture.class) yield com.mojang.brigadier.suggestion.Suggestions.empty();
+                    yield null;
+                }
+            };
+        });
+        VIEWERS.put(proxy, viewer);
+        return proxy;
+    }
+
+    private static String viewer(Object source) { return VIEWERS.getOrDefault(source, String.valueOf(source)); }
+
+    private static List<String> texts(CommandDispatcher<Object> dispatcher, String command, Object source) {
+        return dispatcher.getCompletionSuggestions(dispatcher.parse(command, source)).join().getList().stream()
+                .map(com.mojang.brigadier.suggestion.Suggestion::getText).toList();
     }
     private static Object playerName(Object selector) {
         try {

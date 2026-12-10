@@ -1,6 +1,12 @@
 package org.kkaemok.skkaemok.command.nickname;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.context.CommandContextBuilder;
+import com.mojang.brigadier.context.StringRange;
+import com.mojang.brigadier.context.SuggestionContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.*;
@@ -33,6 +39,8 @@ final class NativeBrigadierAdapter {
             SuggestionProvider<?> suggestions) {}
 
     private final Map<ArgumentCommandNode<?, ?>, Change> changes = new IdentityHashMap<>();
+    /** The dispatcher the server parses suggestion requests with. */
+    private CommandDispatcher<?> dispatcher;
 
     static UUID viewer(Object source) {
         if (source == null) return null;
@@ -51,6 +59,19 @@ final class NativeBrigadierAdapter {
 
     synchronized void install(
             CommandNode<?> root, Function<Object, NameIndex> index, Consumer<String> debug) {
+        install(root, index, source -> null, debug);
+    }
+
+    /**
+     * @param selected the UUID of the entity a source's player looks at, as the client finds it,
+     *     or null; vanilla clients suggest it for arguments that accept any entity
+     */
+    synchronized void install(
+            CommandNode<?> root,
+            Function<Object, NameIndex> index,
+            Function<Object, String> selected,
+            Consumer<String> debug) {
+        dispatcher = nativeDispatcher(root);
         walk(
                 root,
                 true,
@@ -58,7 +79,7 @@ final class NativeBrigadierAdapter {
                     if (!(node instanceof ArgumentCommandNode<?, ?> argument)
                             || changes.containsKey(argument)
                             || !TYPES.contains(argument.getType().getClass().getName())) return;
-                    installArgument(argument, index, debug);
+                    installArgument(argument, index, selected, debug);
                 });
     }
 
@@ -66,6 +87,7 @@ final class NativeBrigadierAdapter {
     private void installArgument(
             ArgumentCommandNode<?, ?> node,
             Function<Object, NameIndex> index,
+            Function<Object, String> selected,
             Consumer<String> debug) {
         try {
             Field field =
@@ -78,13 +100,13 @@ final class NativeBrigadierAdapter {
             ArgumentType<Object> original = (ArgumentType<Object>) field.get(node);
             SuggestionProvider<Object> provider =
                     (SuggestionProvider<Object>) node.getCustomSuggestions();
+            String typeName = node.getType().getClass().getName();
             boolean uuid =
-                    node.getType()
-                                    .getClass()
-                                    .getName()
-                                    .equals("net.minecraft.commands.arguments.EntityArgument")
+                    typeName.equals("net.minecraft.commands.arguments.EntityArgument")
                             && !accessible(node.getType().getClass(), "playersOnly")
                                     .getBoolean(node.getType());
+            boolean completesNames =
+                    provider == null && !typeName.equals("net.minecraft.commands.arguments.ScoreHolderArgument");
             AliasArgumentType<Object> decorated =
                     new AliasArgumentType<>(
                             original,
@@ -95,7 +117,9 @@ final class NativeBrigadierAdapter {
                                         ? names.resolve(input).id().toString()
                                         : account;
                             });
-            AliasSuggestions suggestions = new AliasSuggestions(original, provider, index);
+            AliasSuggestions suggestions =
+                    new AliasSuggestions(original, provider, index, completesNames,
+                            uuid && provider == null ? selected : null);
             field.set(node, decorated);
             suggestionsField.set(node, suggestions);
             changes.put(node, new Change(field, original, provider, decorated, suggestions));
@@ -138,6 +162,22 @@ final class NativeBrigadierAdapter {
                     }
                 });
         changes.clear();
+        dispatcher = null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static CommandDispatcher<?> nativeDispatcher(CommandNode<?> root) {
+        for (Class<?> type = root.getClass(); type != null; type = type.getSuperclass()) {
+            if (!type.getName().equals("io.papermc.paper.command.brigadier.ApiMirrorRootNode")) continue;
+            try {
+                return (CommandDispatcher<?>) type.getMethod("getDispatcher").invoke(root);
+            } catch (ReflectiveOperationException ex) {
+                throw new IllegalStateException("Unsupported Paper command facade", ex);
+            }
+        }
+        return root instanceof RootCommandNode<?> node
+                ? new CommandDispatcher<>((RootCommandNode<Object>) node)
+                : null;
     }
 
     private static Field accessible(Class<?> owner, String name) {
@@ -187,63 +227,148 @@ final class NativeBrigadierAdapter {
         }
     }
 
+    /**
+     * The reply to a suggestion request from a node this plugin made ask the server, or null when
+     * the request came from a node that asks natively and the server's full reply is the vanilla one.
+     *
+     * <p>A vanilla client completes entity and profile arguments itself. When such a node is made to
+     * ask the server, the server's reply would also carry what every sibling suggests on the server,
+     * for example {@code ~ ~ ~} for coordinates the client completes from where it looks. So the
+     * reply holds only what the name arguments suggest, computed as Brigadier computes it.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    synchronized CompletableFuture<Suggestions> localNameSuggestions(
+            String buffer, Object source, Predicate<SuggestionProvider<?>> asksServer) {
+        if (dispatcher == null) return null;
+        StringReader reader = new StringReader(buffer);
+        if (reader.canRead() && reader.peek() == '/') reader.skip();
+        ParseResults<Object> parse = ((CommandDispatcher<Object>) dispatcher).parse(reader, source);
+        int cursor = buffer.length();
+        CommandContextBuilder<Object> context = parse.getContext();
+        SuggestionContext<Object> position = context.findSuggestionContext(cursor);
+        List<ArgumentCommandNode<Object, ?>> names = new ArrayList<>();
+        for (CommandNode<Object> child : position.parent.getChildren()) {
+            if (!child.canUse(source) || !(child instanceof ArgumentCommandNode<Object, ?> argument)) continue;
+            SuggestionProvider<?> provider = argument.getCustomSuggestions();
+            if (provider instanceof AliasSuggestions alias) {
+                if (alias.provider == null) {
+                    if (alias.completesNames) names.add(argument);
+                    continue;
+                }
+                provider = alias.provider;
+            }
+            if (provider != null && asksServer.test(provider)) return null;
+        }
+        if (names.isEmpty()) return null;
+        int start = Math.min(position.startPos, cursor);
+        String lower = buffer.toLowerCase(Locale.ROOT);
+        CompletableFuture<Suggestions>[] futures = new CompletableFuture[names.size()];
+        for (int i = 0; i < futures.length; i++) {
+            try {
+                futures[i] = names.get(i).listSuggestions(context.build(buffer), new SuggestionsBuilder(buffer, lower, start));
+            } catch (CommandSyntaxException ignored) {
+                futures[i] = Suggestions.empty();
+            }
+        }
+        return CompletableFuture.allOf(futures).thenApply(ignored ->
+                Suggestions.merge(buffer, Arrays.stream(futures).map(CompletableFuture::join).toList()));
+    }
+
+    /** Vanilla's name filter: the input starts the text, or starts it after a '.' or '_'. */
+    static boolean matchesSubStr(String input, String text) {
+        for (int i = 0; !text.startsWith(input, i); i++) {
+            int dot = text.indexOf('.', i), underscore = text.indexOf('_', i);
+            if (Math.max(dot, underscore) < 0) return false;
+            i = dot >= 0 && underscore >= 0 ? Math.min(dot, underscore) : Math.max(dot, underscore);
+        }
+        return true;
+    }
+
+    /**
+     * The native suggestions, with every account name the viewer sees as a nickname replaced by
+     * that nickname. Only names the native provider offers are replaced, so a provider's own filter
+     * (only operators for {@code /deop}, for example) still applies, and the typed text is matched
+     * against nicknames the way vanilla matches names, never against the hidden account names.
+     */
     private static final class AliasSuggestions implements SuggestionProvider<Object> {
         final ArgumentType<Object> original;
         final SuggestionProvider<Object> provider;
         final Function<Object, NameIndex> index;
+        /** Whether the client completes this argument itself from its player list. */
+        final boolean completesNames;
+        /** The crosshair entity as the client reports it, for arguments that accept any entity. */
+        final Function<Object, String> selected;
 
         AliasSuggestions(
                 ArgumentType<Object> original,
                 SuggestionProvider<Object> provider,
-                Function<Object, NameIndex> index) {
+                Function<Object, NameIndex> index,
+                boolean completesNames,
+                Function<Object, String> selected) {
             this.original = original;
             this.provider = provider;
             this.index = index;
+            this.completesNames = completesNames;
+            this.selected = selected;
+        }
+
+        private CompletableFuture<Suggestions> nativeSuggestions(
+                CommandContext<Object> context, SuggestionsBuilder builder)
+                throws CommandSyntaxException {
+            return provider == null
+                    ? original.listSuggestions(context, builder)
+                    : provider.getSuggestions(context, builder);
         }
 
         @Override
         public CompletableFuture<Suggestions> getSuggestions(
                 CommandContext<Object> context, SuggestionsBuilder builder)
-                throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-            CompletableFuture<Suggestions> nativeSuggestions =
-                    provider == null
-                            ? original.listSuggestions(context, builder)
-                            : provider.getSuggestions(context, builder);
-            if (NameIndex.reserved(builder.getRemaining()) && !builder.getRemaining().isEmpty())
-                return nativeSuggestions;
-            NameIndex names = index.apply(context.getSource());
-            SuggestionsBuilder added =
-                    new SuggestionsBuilder(builder.getInput(), builder.getStart());
-            String query = NameIndex.key(AliasArgumentType.suggestionPrefix(builder.getRemaining()));
-            Set<String> hiddenAccounts = new HashSet<>();
+                throws CommandSyntaxException {
+            CompletableFuture<Suggestions> actual = nativeSuggestions(context, builder);
+            String remaining = builder.getRemaining();
+            if (remaining.startsWith("@")) return actual;
+            Object source = context.getSource();
+            NameIndex names = index.apply(source);
+            Map<String, String> renamed = new HashMap<>();
             for (NameIndex.Identity identity : names.identities()) {
-                if (!identity.visible()) continue;
                 String preferred = names.preferred(identity);
-                if (!preferred.equals(identity.account()))
-                    hiddenAccounts.add(NameIndex.key(identity.account()));
-                if (!NameIndex.key(preferred).startsWith(query)
-                        && !NameIndex.key(identity.account()).startsWith(query)) continue;
-                added.suggest(AliasArgumentType.suggestion(preferred, builder.getRemaining()));
+                if (identity.visible() && !preferred.equals(identity.account()))
+                    renamed.put(lower(identity.account()), preferred);
             }
-            Suggestions extra = added.build();
-            return nativeSuggestions.thenApply(
-                    nativeResult -> {
-                        List<Suggestion> kept =
-                                nativeResult.getList().stream()
-                                        .filter(
-                                                suggestion ->
-                                                        !hiddenAccounts.contains(
-                                                                NameIndex.key(
-                                                                        suggestion
-                                                                                .getText()
-                                                                                .replaceAll(
-                                                                                        "^\"|\"$",
-                                                                                        ""))))
-                                        .toList();
-                        return Suggestions.merge(
-                                builder.getInput(),
-                                List.of(new Suggestions(nativeResult.getRange(), kept), extra));
-                    });
+            boolean quoted = !remaining.isEmpty() && StringReader.isQuotedStringStart(remaining.charAt(0));
+            String entity = selected == null || quoted ? null : selected.apply(source);
+            if (renamed.isEmpty() && entity == null) return actual;
+            // Every name the provider offers, so a nickname is found by its own text.
+            CompletableFuture<Suggestions> offered =
+                    renamed.isEmpty()
+                            ? Suggestions.empty()
+                            : nativeSuggestions(context, new SuggestionsBuilder(
+                                    builder.getInput().substring(0, builder.getStart()), builder.getStart()));
+            String typed = NameIndex.key(AliasArgumentType.suggestionPrefix(remaining));
+            StringRange range = StringRange.between(builder.getStart(), builder.getInput().length());
+            return actual.thenCombine(offered, (nativeResult, all) -> {
+                List<Suggestion> result = new ArrayList<>();
+                for (Suggestion suggestion : nativeResult.getList())
+                    if (!renamed.containsKey(lower(unquote(suggestion.getText())))) result.add(suggestion);
+                for (Suggestion suggestion : all.getList()) {
+                    String preferred = renamed.get(lower(unquote(suggestion.getText())));
+                    if (preferred != null && matchesSubStr(typed, NameIndex.key(preferred)))
+                        result.add(new Suggestion(range, AliasArgumentType.suggestion(preferred, remaining), suggestion.getTooltip()));
+                }
+                if (entity != null && matchesSubStr(lower(remaining), lower(entity)))
+                    result.add(new Suggestion(range, entity));
+                return Suggestions.create(builder.getInput(), result);
+            });
+        }
+
+        private static String lower(String text) {
+            return text.toLowerCase(Locale.ROOT);
+        }
+
+        private static String unquote(String text) {
+            return text.length() > 1 && text.startsWith("\"") && text.endsWith("\"")
+                    ? text.substring(1, text.length() - 1)
+                    : text;
         }
     }
 }

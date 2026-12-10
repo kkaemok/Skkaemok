@@ -19,12 +19,24 @@ All player lookup expressions search online players only. If more than one onlin
 Native Brigadier player, entity, game-profile and score-holder arguments accept nametag and chat-name aliases, including viewer-specific names. Real account names, UUIDs, selectors and fake score holders keep their native behavior.
 
 - **Completion:** it offers the full usable nickname, including names longer than 16 characters.
-- **Spaces:** names containing spaces must be quoted, such as `/tp "Knight of Eclipse"`. Suggestions stop after a space inside an unclosed quote; see [[Known Limitations]].
+- **Spaces:** names containing spaces must be quoted, such as `/tp "Knight of Eclipse"`. Suggestions continue after a space inside the quote.
 - **What an alias matches:** the nickname's visible text, without LuckPerms and scoreboard decorations.
 - **Duplicate nicknames:** if two visible players share one, use their account names.
 - **Private messages:** `/msg`, `/tell` and `/w` also accept a player's chat name.
 
 This needs source-aware Brigadier parsing, verified on Paper 1.21.8 and 26.2, and Leaf 26.3. Older servers keep native command handling.
+
+### Tab completion
+
+Tab completion is kept as close to vanilla as the client allows:
+
+- **No visible nicknames:** the player gets the server's command tree unchanged, so suggestions, usage hints and errors are vanilla's. The tree is sent again whenever the nicknames a player can see start or stop needing changes.
+- **Visible nicknames:** where vanilla completes player names on the client, the first player argument asks the server instead, keeping its name and parser. Its player-argument siblings stop completing on the client.
+- **The server's reply** holds only what those player arguments would have suggested on the client: names, selectors, and the UUID of the entity under the crosshair. Account names of nicknamed players are replaced by their nicknames. Coordinates and other siblings are still completed by the client, from where it looks, so nothing appears twice. Paper normally drops empty replies; these are sent, so the client shows the usage hint as vanilla does.
+- **Matching:** names match as in vanilla, from the start or after `_` or `.`. A nickname is found by its own text, never by the hidden account name, and a provider's own filter still applies; for example, `/deop` offers operators only.
+- **Long or spaced nicknames:** if a visible nickname has more than 16 characters or contains a space, a quotable branch such as `<targets (nickname)>` is added next to the argument so the client accepts it.
+
+[[Known Limitations]] lists what still differs from vanilla when nicknames are visible.
 
 `names.reject-reserved-aliases` (on by default) rejects names that would collide with selectors or score-holder syntax. `names.reject-ambiguous-aliases` (off by default) also rejects a name that matches another visible player's account name or alias. Duplicate display names are allowed by default, but an ambiguous command alias never resolves.
 

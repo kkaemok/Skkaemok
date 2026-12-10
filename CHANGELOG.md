@@ -25,6 +25,16 @@
 - Regenerated `gradlew.bat` to match the official Gradle 9.3.1 wrapper.
 - Join and leave messages show a formatted nickname. Previously, MiniMessage
   and legacy codes appeared as raw text, such as `<gradient:...>Knight`.
+- Tab completion in vanilla commands matches vanilla. A player who sees no
+  nicknames gets the native command tree. Otherwise only player names change:
+  - `/tp` no longer lists the server's `~ ~ ~` next to the client's
+    coordinates.
+  - The UUID of the entity under the crosshair is suggested again.
+  - `/op` and `/deop` keep their player filters.
+  - Usage hints and quoted input behave as in vanilla.
+  - Names match as in vanilla, after `_` and `.` too, and typing a hidden
+    account name no longer suggests that player's nickname.
+  - Suggestions continue after a space inside a quoted nickname.
 - Name snapshots are updated incrementally. A change re-reads only the
   affected player, or player and viewer pair, and changes made inside one batch
   produce a single update.

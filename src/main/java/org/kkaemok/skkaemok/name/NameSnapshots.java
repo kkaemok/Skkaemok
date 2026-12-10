@@ -50,6 +50,7 @@ public final class NameSnapshots implements Listener, AutoCloseable {
     private volatile boolean dirtyAll = true;
     private volatile boolean dirtyVisibility;
     private final AtomicBoolean flushScheduled = new AtomicBoolean();
+    private final List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public NameSnapshots(
             JavaPlugin plugin,
@@ -68,6 +69,19 @@ public final class NameSnapshots implements Listener, AutoCloseable {
         viewers.setScopedChangeListener(this::changed);
         Bukkit.getPluginManager().registerEvents(this, plugin);
         refresh();
+    }
+
+    /** Runs {@code listener} on the server thread after any viewer's index changes. */
+    public void addListener(Runnable listener) {
+        listeners.add(listener);
+    }
+
+    public void removeListener(Runnable listener) {
+        listeners.remove(listener);
+    }
+
+    private void published() {
+        listeners.forEach(Runnable::run);
     }
 
     public NameIndex forViewer(UUID viewer) {
@@ -184,6 +198,7 @@ public final class NameSnapshots implements Listener, AutoCloseable {
             if (viewer != null) next.put(viewerId, index(online, viewer));
         }
         snapshots = Map.copyOf(next);
+        published();
     }
 
     private static <T> Set<T> drain(Set<T> source) {
@@ -312,6 +327,7 @@ public final class NameSnapshots implements Listener, AutoCloseable {
         Map<UUID, NameIndex> updated = new HashMap<>(snapshots);
         updated.put(viewer.getUniqueId(), new NameIndex(next));
         snapshots = Map.copyOf(updated);
+        published();
     }
 
     @Override
@@ -321,6 +337,7 @@ public final class NameSnapshots implements Listener, AutoCloseable {
         chat.setChangeListener(null);
         viewers.setChangeListener(null);
         HandlerList.unregisterAll(this);
+        listeners.clear();
         global = EMPTY;
         snapshots = Map.of();
         globalIdentities.clear();

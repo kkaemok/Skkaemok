@@ -1,14 +1,16 @@
-## Suggestions stop after a space inside quotes
+## Where the chat bar differs from vanilla when nicknames are visible
 
-When you type a multi-word nickname by hand, suggestions disappear once you type a space inside the opening quote. The chat bar shows a red `Incorrect argument` line.
+A player who can see no nicknames gets the vanilla command tree, so their chat bar behaves exactly like vanilla. Once a player can see a nickname, a few things differ from vanilla:
 
-![Suggestions stop after a space inside quotes](images/chatbar/limitation-space-in-quotes.png)
+- **Names come from the server.** The client can't know nicknames, so player-name suggestions take a round trip to the server instead of appearing at once.
+- **Quoted names sort first.** A nickname with a space is suggested in quotes, and `"` sorts before `@` and letters.
+- **Extra usage-hint lines.** If a visible nickname is longer than 16 characters or contains a space, the vanilla client can't read it as a player argument. Skkaemok then adds a quotable branch next to that argument, named after it, such as `<targets (nickname)>`. When nothing matches what you typed, the usage hint lists these branches too.
 
-**Workaround:** type the quote and the first word, such as `/tp "Knight`, then press Tab. The full quoted name is filled in. A full quoted name typed by hand also works; the error disappears once the closing quote is typed.
+  ![Usage hint with nickname branches](images/chatbar/tp-account-name-hidden.png)
 
-![Tab after the first word](images/chatbar/tp-quoted-first-word.png)
+- **Fewer parse errors.** Where a command has two player arguments side by side, such as `/tp <targets>` and `/tp <destination>`, only one may ask the server, so the other is sent as a score-holder argument without client suggestions. That argument accepts some text the vanilla player argument rejects, such as an unclosed quote, so the chat bar shows the usage hint where vanilla shows a red error. The server still parses the command with the vanilla argument.
 
-**Why it isn't fixed:** the client checks a command as you type, before the server sees it. Skkaemok sends it an argument type that accepts unquoted nicknames the vanilla player argument rejects, such as `기사` or `[VIP]Knight`. That argument type reads `"Knight` as a complete word, so the client treats the rest as an error and never asks the server for suggestions. Vanilla clients have no argument type that rejects a leading quote and still accepts those nicknames and selectors such as `@a[tag=x]`. Each alternative would break something that works today.
+**Why:** the vanilla client completes player names from its own player list, which holds account names. To show nicknames instead, the argument must ask the server, and a client keeps only one server request per position in a command.
 
 ## Emoji in nicknames
 
