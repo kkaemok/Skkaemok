@@ -1,5 +1,8 @@
 **[[Home]]**
 
+**Reference**
+- [[Syntax]]
+
 **Test results**
 - [[Nametag Tests]]
 - [[Command Tests]]

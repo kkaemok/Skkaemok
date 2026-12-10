@@ -4,6 +4,7 @@ Skkaemok is a Skript addon for Paper. It changes player nametags, chat names, ta
 
 ## Pages
 
+- [[Syntax]]: every Skript pattern Skkaemok supports, grouped by task, with examples.
 - [[Nametag Tests]]: gradient, long, multi-word, viewer-only and hidden nametags, and the tab list.
 - [[Command Tests]]: nicknames as command arguments, Tab completion in the chat bar, `/skkaemok inspect`, and join and leave messages.
 - [[Known Limitations]]: behavior that is expected and has a workaround.
