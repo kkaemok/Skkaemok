@@ -1,0 +1,138 @@
+This page explains how Skkaemok resolves, sends and stores names. For the Skript syntax, see [[Syntax]].
+
+## Name resolution
+
+Nametag, tablist-name and chat-name getters use the same order:
+
+```text
+viewer-specific override
+-> global custom value
+-> real Minecraft account name
+```
+
+The `custom ...` conditions inspect stored values instead. If Steve has the global nametag `깨목` and no Alex-specific value, `nametag of Steve for Alex` returns `깨목`, while `Steve has a custom nametag for Alex` is false.
+
+All player lookup expressions search online players only. If more than one online player resolves to the requested visible name, the expression returns no player instead of choosing one arbitrarily. Matching is exact and case-sensitive.
+
+## Nicknames in commands
+
+Native Brigadier player, entity, game-profile and score-holder arguments accept nametag and chat-name aliases, including viewer-specific names. Real account names, UUIDs, selectors and fake score holders keep their native behavior.
+
+- **Completion:** it offers the full usable nickname, including names longer than 16 characters.
+- **Spaces:** names containing spaces must be quoted, such as `/tp "Knight of Eclipse"`. Suggestions stop after a space inside an unclosed quote; see [[Known Limitations]].
+- **What an alias matches:** the nickname's visible text, without LuckPerms and scoreboard decorations.
+- **Duplicate nicknames:** if two visible players share one, use their account names.
+- **Private messages:** `/msg`, `/tell` and `/w` also accept a player's chat name.
+
+This needs source-aware Brigadier parsing, verified on Paper 1.21.8 and 26.2, and Leaf 26.3. Older servers keep native command handling.
+
+`names.reject-reserved-aliases` (on by default) rejects names that would collide with selectors or score-holder syntax. `names.reject-ambiguous-aliases` (off by default) also rejects a name that matches another visible player's account name or alias. Duplicate display names are allowed by default, but an ambiguous command alias never resolves.
+
+## Name length and validation
+
+- **Input limit:** names can use up to 1024 UTF-16 units of input, including formatting. Command input is also subject to the client's command length limit.
+- **How long names fit:** after parsing, Skkaemok uses a grapheme-aligned profile fragment of at most 16 UTF-16 units and puts the remaining text into the team prefix and suffix.
+- **Formatting-only entry:** a formatted name, or one with no usable fragment, can use a profile entry made only of formatting codes. The team components then carry the whole nickname and its styles.
+- **What's rejected:** names need visible text. Control characters and most invisible format characters are rejected. Joiners and emoji tags are allowed.
+- **What shows:** the client font decides which Unicode glyphs and emoji are drawn.
+
+## Several targets
+
+`nick of`, timed `set nick`, `apply appearance preset`, `reset appearance`, `apply appearance`, `copy appearance` and the `for all viewers` resets accept several target players. The viewer, and the source of `save appearance` and `copy appearance`, stays one player. Every target is validated and reported on its own, so one rejected name does not stop the others. All changes share one snapshot update, and each target's display is refreshed once. Setting a nickname for 50 players sends one round of packets.
+
+## Temporary changes
+
+Temporary changes stack separately for each channel. Expiry is checked once per second and restores the next unexpired layer or the previous raw value. A later permanent change takes over its channel, and an older timer cannot undo it. Expiry also works while players are offline.
+
+Temporary changes end when the plugin is disabled or the server restarts. Recovery data restores their base values after an interrupted shutdown.
+
+## Presets and copies
+
+Presets capture the raw overrides for all three name channels and any stored skin texture. Applying one validates the complete change before writing values, then refreshes the player profile once. A missing value restores inheritance; it does not copy the source player's account name. `copy appearance` works the same way as saving a preset and applying it.
+
+## Change results and events
+
+- **Before-change events** (`appearance changing`, `nick changing`, `nametag changing`, `chat name changing`, `tablist name changing`, `skin changing`) can cancel the whole change.
+- **After-change events:** their `changed` counterparts run after a successful change.
+- **Expiry and startup recovery** restore values without a cancellable event, but still publish `changed` events.
+- **Changes from inside an event:** a change to the same target and viewer scope is rejected as `busy`, to prevent recursion.
+- **Thread:** events run on the server thread.
+- **`skin applied`:** reports a stored or server-profile change, not an acknowledgment from every client.
+- **Remote skin requests:** these return `pending`; use their events to see how they ended.
+
+## Per-viewer packets
+
+Skkaemok resolves the target separately for every online viewer. The profile fragment is unique in that viewer's player list and uses the original UUID and skin, unless a skin override is set. Changing only team decorations updates the existing team and any affected tablist display component.
+
+Global tablist values use TAB's custom-name API when TAB integration is enabled. Viewer-specific tablist values use PLAYER_INFO packets, because TAB stores one global value per player. TAB configurations that keep replacing PLAYER_INFO or scoreboard-team packets can still override Skkaemok. The delayed reapply (`tab.reapply`) handles normal late updates.
+
+Per-viewer chat names are applied to outgoing fields that expose the sender or its decorated display name. Signed and unsigned message bodies are never changed, so chat plugins that bake a name into the message body keep their own rendering.
+
+### Hidden nametags
+
+Hiding sends the viewer its own copy of the target's team with NAME_TAG_VISIBILITY set to `never`. The copy mirrors the real team's prefix, suffix, color and other options. The real scoreboard team is never changed, and other viewers are unaffected.
+
+This state is session-only. It is kept in memory, not saved to disk, and ends when either player leaves, the plugin is disabled or the server restarts. Showing the nametag again removes the copy when nothing else needs it. It also puts the target back into its real team on the viewer's client, if the viewer uses the main scoreboard.
+
+## Vanilla scoreboard teams
+
+The player's real main-scoreboard team is never modified. If the server team is `red` with entry `Steve`, it stays that way after Steve is shown as `깨목`.
+
+Clients identify scoreboard entries by the rewritten profile name. Skkaemok therefore sends each viewer a packet-only `sm...` team containing that viewer's profile-name entry. It is not registered with Bukkit. Each packet mirrors the real team from `mainScoreboard.getEntryTeam(player.getName())`, including:
+
+- the display name, prefix and suffix
+- the team color, or RESET when there is none
+- the friendly-fire and friendly-invisibility flags
+- the exact `NAME_TAG_VISIBILITY` and `COLLISION_RULE` values
+
+Team options that compare client team membership still depend on the client's team layout. Players in different synthetic teams can look like separate teams to the client, even when their server teams match.
+
+Paper's `DEATH_MESSAGE_VISIBILITY` is part of the mirrored snapshot, but the clientbound team packet has no field for it. The real server team still decides who receives death messages.
+
+**Keeping the copies in sync:**
+- **Team packets:** outgoing team packets from vanilla `/team` and the Bukkit scoreboard API trigger one debounced comparison on the main thread.
+- **Fallback check:** a snapshot comparison of active players catches changes hidden by other scoreboard plugins. It runs every 20 ticks by default (`vanilla-team-sync.fallback-interval-ticks`), does no disk I/O, and sends nothing when the team state is unchanged.
+
+## Nametag and tablist templates
+
+```yaml
+output:
+  nametag: "%team_prefix%%prefix%%nickname%%suffix%%team_suffix%"
+  tablist: "%prefix%%nickname%%suffix%"
+```
+
+**Nametag tokens:**
+- `%team_prefix%` and `%team_suffix%` are the vanilla team components.
+- `%prefix%` and `%suffix%` are LuckPerms metadata.
+- `%nickname%` is the full nickname slot.
+- `%original%` is the account name.
+
+A nametag template without `%nickname%` falls back to the default.
+
+**Tablist tokens:**
+- `%prefix%` and `%suffix%` mean the vanilla team decorations.
+- `%team_prefix%` and `%team_suffix%` are aliases for them.
+- `%lp_prefix%` and `%lp_suffix%` add LuckPerms metadata.
+
+When the profile name differs from the tablist name, Skkaemok sends an explicit display name, so the tab list never falls back to the profile name.
+
+## Storage
+
+- **Global names and skins:** `nicknames.json`, `tablist-names.json`, `chat-names.json` and `skins.json`.
+- **Viewer-specific values:** `viewer-names.json` and `viewer-skins.json`, keyed by UUID.
+- **Presets:** `appearance-presets.json`.
+
+Files are loaded into in-memory indexes. Packet handling and expressions never read from disk. Offline edits use player UUIDs and take effect when the player joins.
+
+## Testing
+
+`./gradlew test build` runs the unit tests and builds the plugin JAR.
+
+**Native command tests:** pass `-PnicknameNativeRuntime=/path/to/paper-server-directory`, pointing at a bootstrapped Paper server with its `versions` and `libraries` directories.
+
+**Skript smoke test:**
+1. Copy `src/test/resources/runtime/nickname-smoke.sk` into a test server's scripts folder.
+2. Run `/nickcheck`, `/setnickcheck TheLegendaryPlayerOfEclipse` and `/temporarynickcheck` as a player.
+3. With a second player connected, run `/privatecheck <viewer>`.
+
+The in-game results are on [[Nametag Tests]] and [[Command Tests]], with the setup on [[Test Setup]].

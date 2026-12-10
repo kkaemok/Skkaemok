@@ -2,6 +2,7 @@
 
 **Reference**
 - [[Syntax]]
+- [[How It Works]]
 
 **Test results**
 - [[Nametag Tests]]
