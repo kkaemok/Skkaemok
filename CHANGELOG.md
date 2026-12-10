@@ -23,6 +23,8 @@
 - `set nick of X to Y` with an unset value no longer clears the nickname. Like
   the timed form, it warns and changes nothing. Reset and delete still clear it.
 - Regenerated `gradlew.bat` to match the official Gradle 9.3.1 wrapper.
+- Join and leave messages show a formatted nickname. Previously, MiniMessage
+  and legacy codes appeared as raw text, such as `<gradient:...>Knight`.
 - Name snapshots are updated incrementally. A change re-reads only the
   affected player, or player and viewer pair, and changes made inside one batch
   produce a single update.

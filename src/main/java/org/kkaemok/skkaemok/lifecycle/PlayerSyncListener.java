@@ -116,9 +116,11 @@ public final class PlayerSyncListener implements Listener {
     }
 
     private Component replaceOriginalName(Component message, Player player, String nickname) {
+        Component formatted = chatNameService.formatNickname(player, nickname);
+        Component replacement = formatted == null ? Component.text(nickname) : formatted;
         return message.replaceText(builder ->
                 builder.matchLiteral(player.getName())
-                        .replacement(Component.text(nickname))
+                        .replacement(replacement)
         );
     }
 }

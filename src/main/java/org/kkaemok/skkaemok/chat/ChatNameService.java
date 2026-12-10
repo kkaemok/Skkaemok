@@ -176,6 +176,11 @@ public final class ChatNameService {
         player.displayName(decorateName(player, cleanName));
     }
 
+    /** Formats a stored nickname the way chat shows it, without team prefix or suffix. */
+    public Component formatNickname(Player player, String nickname) {
+        return colorName(player, formatter.parseNickname(nickname));
+    }
+
     private Component decorateName(Player player, Component cleanName) {
         VanillaTeamService.TeamInfo teamInfo = vanillaTeamService.getInfo(player);
         return Component.empty()
