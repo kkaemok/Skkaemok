@@ -13,6 +13,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
+import java.lang.reflect.Method;
 import java.util.UUID;
 
 /**
@@ -21,6 +22,20 @@ import java.util.UUID;
  * A vanilla client suggests this entity's UUID for arguments that accept any entity.
  */
 final class CrosshairTarget {
+    /** {@code getHandle()} and the handle's {@code isPickable()}, found once per entity class. */
+    private static final ClassValue<Method[]> PICKABLE = new ClassValue<>() {
+        @Override protected Method[] computeValue(Class<?> type) {
+            try {
+                Method handle = type.getMethod("getHandle");
+                return new Method[] {handle, handle.getReturnType().getMethod("isPickable")};
+            } catch (NoSuchMethodException | RuntimeException ex) {
+                return null;
+            }
+        }
+    };
+    private static volatile Attribute entityRange, blockRange;
+    private static volatile boolean attributesResolved;
+
     private CrosshairTarget() {}
 
     static String of(Object source) {
@@ -33,8 +48,9 @@ final class CrosshairTarget {
     static String of(Player player) {
         Location eye = player.getEyeLocation();
         Vector direction = eye.getDirection();
-        double entityRange = range(player, 3.0, "entity_interaction_range", "player.entity_interaction_range");
-        double blockRange = range(player, 4.5, "block_interaction_range", "player.block_interaction_range");
+        resolveAttributes();
+        double entityRange = range(player, CrosshairTarget.entityRange, 3.0);
+        double blockRange = range(player, CrosshairTarget.blockRange, 4.5);
         double reach = Math.max(entityRange, blockRange);
         RayTraceResult block = player.getWorld().rayTraceBlocks(eye, direction, reach, FluidCollisionMode.NEVER, false);
         if (block != null) reach = block.getHitPosition().distance(eye.toVector());
@@ -45,24 +61,37 @@ final class CrosshairTarget {
         return distance < reach && distance <= entityRange ? hit.getHitEntity().getUniqueId().toString() : null;
     }
 
-    private static double range(Player player, double fallback, String... keys) {
+    private static void resolveAttributes() {
+        if (attributesResolved) return;
+        entityRange = attribute("entity_interaction_range", "player.entity_interaction_range");
+        blockRange = attribute("block_interaction_range", "player.block_interaction_range");
+        attributesResolved = true;
+    }
+
+    /** Attribute names differ between versions; the first one the server knows is used. */
+    private static Attribute attribute(String... keys) {
         for (String key : keys) {
             try {
                 Attribute attribute = Registry.ATTRIBUTE.get(NamespacedKey.minecraft(key));
-                AttributeInstance instance = attribute == null ? null : player.getAttribute(attribute);
-                if (instance != null) return instance.getValue();
+                if (attribute != null) return attribute;
             } catch (RuntimeException | LinkageError ignored) {
-                // Attribute names differ between versions; try the next one.
+                // Try the next name.
             }
         }
-        return fallback;
+        return null;
+    }
+
+    private static double range(Player player, Attribute attribute, double fallback) {
+        AttributeInstance instance = attribute == null ? null : player.getAttribute(attribute);
+        return instance == null ? fallback : instance.getValue();
     }
 
     private static boolean pickable(Entity entity) {
         if (entity instanceof Player player && player.getGameMode() == GameMode.SPECTATOR) return false;
+        Method[] methods = PICKABLE.get(entity.getClass());
+        if (methods == null) return true;
         try {
-            Object handle = entity.getClass().getMethod("getHandle").invoke(entity);
-            return (boolean) handle.getClass().getMethod("isPickable").invoke(handle);
+            return (boolean) methods[1].invoke(methods[0].invoke(entity));
         } catch (ReflectiveOperationException | RuntimeException ex) {
             return true;
         }

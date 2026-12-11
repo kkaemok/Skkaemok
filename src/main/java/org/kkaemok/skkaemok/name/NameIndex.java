@@ -36,16 +36,42 @@ public final class NameIndex {
         this.aliases = Map.copyOf(aliases);
     }
 
+    /** Built on first use; the index is immutable, so every reader may share it. */
+    private volatile Map<String, String> visibleNicknames;
+
+    /**
+     * The visible players whose preferred name differs from their account name: lower-case account
+     * name to preferred name. Command trees and suggestions read this on every send and keystroke.
+     */
+    public Map<String, String> visibleNicknames() {
+        Map<String, String> result = visibleNicknames;
+        if (result == null) {
+            Map<String, String> built = new HashMap<>();
+            for (Identity identity : identities.values()) {
+                if (!identity.visible()) continue;
+                String preferred = preferred(identity);
+                if (!preferred.equals(identity.account()))
+                    built.put(identity.account().toLowerCase(Locale.ROOT), preferred);
+            }
+            visibleNicknames = result = Map.copyOf(built);
+        }
+        return result;
+    }
+
     public Identity identity(UUID id) { return identities.get(id); }
     public Collection<Identity> identities() { return identities.values(); }
     public UUID accountId(String account) { return accounts.get(key(account)); }
 
     public Identity resolve(String input) {
         if (input == null || reserved(input)) return null;
-        try { return identities.get(UUID.fromString(input)); }
-        catch (IllegalArgumentException ignored) { }
-        UUID id = accounts.get(key(input));
-        if (id == null) id = aliases.get(key(input));
+        // UUID.fromString needs exactly four dashes; checking first avoids an exception per name.
+        if (dashes(input) == 4) {
+            try { return identities.get(UUID.fromString(input)); }
+            catch (IllegalArgumentException ignored) { }
+        }
+        String key = key(input);
+        UUID id = accounts.get(key);
+        if (id == null) id = aliases.get(key);
         return id == null ? null : identities.get(id);
     }
 
@@ -64,6 +90,16 @@ public final class NameIndex {
         return input == null || input.isBlank() || input.startsWith("@") || input.startsWith("#") || input.equals("*");
     }
     public static String key(String name) {
-        return name == null ? "" : Normalizer.normalize(name, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        if (name == null) return "";
+        // ASCII text is already in NFKC form, and most names are ASCII.
+        for (int i = 0; i < name.length(); i++)
+            if (name.charAt(i) >= 0x80) return Normalizer.normalize(name, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        return name.toLowerCase(Locale.ROOT);
+    }
+
+    private static int dashes(String text) {
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) if (text.charAt(i) == '-') count++;
+        return count;
     }
 }

@@ -35,6 +35,13 @@
   - Names match as in vanilla, after `_` and `.` too, and typing a hidden
     account name no longer suggests that player's nickname.
   - Suggestions continue after a space inside a quoted nickname.
+- Hiding or showing a player re-checks the command tree of that viewer only,
+  instead of every online player. With 500 players, hiding one player from
+  everyone went from about 43 seconds of server time to 0.3 seconds. Each
+  viewer's visible nicknames are computed once per name snapshot and shared by
+  the command tree and suggestions. Name lookups skip UUID parsing and Unicode
+  normalization when the input cannot need them, and reflection used by tab
+  completion is resolved once per class.
 - Name snapshots are updated incrementally. A change re-reads only the
   affected player, or player and viewer pair, and changes made inside one batch
   produce a single update.

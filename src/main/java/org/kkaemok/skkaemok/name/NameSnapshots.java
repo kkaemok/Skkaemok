@@ -50,7 +50,7 @@ public final class NameSnapshots implements Listener, AutoCloseable {
     private volatile boolean dirtyAll = true;
     private volatile boolean dirtyVisibility;
     private final AtomicBoolean flushScheduled = new AtomicBoolean();
-    private final List<Runnable> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<java.util.function.Consumer<Set<UUID>>> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public NameSnapshots(
             JavaPlugin plugin,
@@ -71,17 +71,22 @@ public final class NameSnapshots implements Listener, AutoCloseable {
         refresh();
     }
 
-    /** Runs {@code listener} on the server thread after any viewer's index changes. */
-    public void addListener(Runnable listener) {
+    /**
+     * Runs {@code listener} on the server thread after viewers' indexes change, with the ids of
+     * those viewers. A visibility change between two players reports one viewer.
+     */
+    public void addListener(java.util.function.Consumer<Set<UUID>> listener) {
         listeners.add(listener);
     }
 
-    public void removeListener(Runnable listener) {
+    public void removeListener(java.util.function.Consumer<Set<UUID>> listener) {
         listeners.remove(listener);
     }
 
-    private void published() {
-        listeners.forEach(Runnable::run);
+    private void published(Set<UUID> viewers) {
+        if (viewers.isEmpty()) return;
+        Set<UUID> changed = Set.copyOf(viewers);
+        listeners.forEach(listener -> listener.accept(changed));
     }
 
     public NameIndex forViewer(UUID viewer) {
@@ -198,7 +203,7 @@ public final class NameSnapshots implements Listener, AutoCloseable {
             if (viewer != null) next.put(viewerId, index(online, viewer));
         }
         snapshots = Map.copyOf(next);
-        published();
+        published(affectedViewers);
     }
 
     private static <T> Set<T> drain(Set<T> source) {
@@ -327,7 +332,7 @@ public final class NameSnapshots implements Listener, AutoCloseable {
         Map<UUID, NameIndex> updated = new HashMap<>(snapshots);
         updated.put(viewer.getUniqueId(), new NameIndex(next));
         snapshots = Map.copyOf(updated);
-        published();
+        published(Set.of(viewer.getUniqueId()));
     }
 
     @Override

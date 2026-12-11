@@ -187,6 +187,52 @@ class NativeNicknameCommandsTest {
         adapter.restore();
     }
 
+    /** Per-keystroke cost with 500 players, against the vanilla tree. Written to build/suggestion-benchmark.txt. */
+    @Test void suggestionCostWithFiveHundredPlayers() throws Exception {
+        int count = 500;
+        List<String> accounts = new ArrayList<>();
+        List<NameIndex.Identity> identities = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            String account = "Player" + i;
+            String preferred = i % 3 == 0 ? "Knight of the Eclipse " + i : account;
+            accounts.add(account);
+            identities.add(new NameIndex.Identity(UUID.nameUUIDFromBytes(account.getBytes()), account, preferred,
+                    Set.of(preferred), Component.text(preferred), true));
+        }
+        NameIndex index = new NameIndex(identities);
+        CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();
+        dispatcher.register(literal("tp").then(argument("targets", nativeType("EntityArgument", "entities")).executes(context -> 1))
+                .then(argument("location", nativeType("coordinates.Vec3Argument", "vec3")).executes(context -> 1)));
+        Object viewer = source("Alice", accounts.toArray(String[]::new));
+        List<String> report = new ArrayList<>();
+        int runs = 2000;
+        for (String input : List.of("tp ", "tp Pla", "tp kn")) {
+            double vanilla = perCall(runs, () -> dispatcher.getCompletionSuggestions(dispatcher.parse(input, viewer)).join());
+            var adapter = new NativeBrigadierAdapter();
+            adapter.install(dispatcher.getRoot(), source -> index, source -> null, ignored -> {});
+            double full = perCall(runs, () -> dispatcher.getCompletionSuggestions(dispatcher.parse(input, viewer)).join());
+            double reply = perCall(runs, () -> adapter.localNameSuggestions("/" + input, viewer, provider -> true).join());
+            adapter.restore();
+            report.add(String.format(Locale.ROOT, "%-8s vanilla %7.3f ms   with nicknames: server pass %7.3f ms + reply %7.3f ms",
+                    "/" + input, vanilla, full, reply));
+        }
+        java.nio.file.Path output = java.nio.file.Path.of(System.getProperty("user.dir"), "suggestion-benchmark.txt");
+        java.nio.file.Files.write(output, report);
+        report.forEach(System.out::println);
+    }
+
+    private static double perCall(int runs, Runnable task) {
+        for (int i = 0; i < runs / 4; i++) task.run(); // warm-up
+        double[] samples = new double[5];
+        for (int s = 0; s < samples.length; s++) {
+            long start = System.nanoTime();
+            for (int i = 0; i < runs / 5; i++) task.run();
+            samples[s] = (System.nanoTime() - start) / 1e6 / (runs / 5);
+        }
+        Arrays.sort(samples);
+        return samples[2];
+    }
+
     private static final Map<Object, String> VIEWERS = Collections.synchronizedMap(new IdentityHashMap<>());
 
     /** A suggestion source like the server's: it lists online players and coordinates. */

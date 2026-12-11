@@ -36,16 +36,14 @@ public final class NicknameCommandTree {
         public static final Needs NONE = new Needs(false, false, false);
 
         public static Needs of(NameIndex index) {
-            boolean nicknames = false, longNames = false, spacedNames = false;
-            for (NameIndex.Identity identity : index.identities()) {
-                if (!identity.visible()) continue;
-                String preferred = index.preferred(identity);
-                if (preferred.equals(identity.account())) continue;
-                nicknames = true;
+            var nicknames = index.visibleNicknames();
+            if (nicknames.isEmpty()) return NONE;
+            boolean longNames = false, spacedNames = false;
+            for (String preferred : nicknames.values()) {
                 longNames |= preferred.length() > ENTITY_NAME_LIMIT;
                 spacedNames |= preferred.indexOf(' ') >= 0;
             }
-            return nicknames ? new Needs(true, longNames, spacedNames) : NONE;
+            return new Needs(true, longNames, spacedNames);
         }
     }
 

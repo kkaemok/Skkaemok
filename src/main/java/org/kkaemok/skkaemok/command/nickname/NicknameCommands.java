@@ -20,9 +20,9 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.lang.reflect.Method;
-import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 
@@ -38,8 +38,7 @@ public final class NicknameCommands implements Listener, AutoCloseable {
         @Override public void onPacketSend(PacketSendEvent event) {
             if (!active || event.isCancelled() || event.getPacketType() != PacketType.Play.Server.DECLARE_COMMANDS) return;
             UUID viewer = event.getUser().getUUID();
-            NicknameCommandTree.Needs needs = viewer == null ? NicknameCommandTree.Needs.NONE : NicknameCommandTree.Needs.of(names.forViewer(viewer));
-            if (viewer != null) sent.put(viewer, needs);
+            NicknameCommandTree.Needs needs = viewer == null ? NicknameCommandTree.Needs.NONE : trees.record(viewer);
             WrapperPlayServerDeclareCommands packet = new WrapperPlayServerDeclareCommands(event);
             var original = packet.getNodes();
             var rewritten = transformer.transform(original, postEffectsLocal(), needs);
@@ -47,11 +46,26 @@ public final class NicknameCommands implements Listener, AutoCloseable {
         }
     };
     /** What each viewer's command tree was last built for. */
-    private final Map<UUID, NicknameCommandTree.Needs> sent = new ConcurrentHashMap<>();
-    private final Runnable namesChanged = this::namesChanged;
+    private final CommandTreeNeeds trees;
+    private final Consumer<Set<UUID>> namesChanged = this::namesChanged;
     private final Predicate<SuggestionProvider<?>> asksServer = asksServer();
+    /** The server's {@code ServerPlayer#createCommandSourceStack}, found once per player class. */
+    private static final ClassValue<Method[]> COMMAND_SOURCE = new ClassValue<>() {
+        @Override protected Method[] computeValue(Class<?> type) {
+            try {
+                Method handle = type.getMethod("getHandle");
+                return new Method[] {handle, handle.getReturnType().getMethod("createCommandSourceStack")};
+            } catch (NoSuchMethodException ex) {
+                return null;
+            }
+        }
+    };
 
-    public NicknameCommands(JavaPlugin plugin, NameSnapshots names) { this.plugin = plugin; this.names = names; }
+    public NicknameCommands(JavaPlugin plugin, NameSnapshots names) {
+        this.plugin = plugin;
+        this.names = names;
+        this.trees = new CommandTreeNeeds(names::forViewer);
+    }
 
     private static boolean postEffectsLocal() {
         return PacketEvents.getAPI().getServerManager().getVersion().isNewerThanOrEquals(ServerVersion.V_26_3);
@@ -119,7 +133,7 @@ public final class NicknameCommands implements Listener, AutoCloseable {
      */
     @EventHandler(priority = EventPriority.LOWEST) public void onSuggestions(AsyncPlayerSendSuggestionsEvent event) {
         if (!active || closed) return;
-        NicknameCommandTree.Needs needs = sent.get(event.getPlayer().getUniqueId());
+        NicknameCommandTree.Needs needs = trees.sent(event.getPlayer().getUniqueId());
         if (needs == null || !needs.nicknames()) return;
         try {
             var reply = adapter.localNameSuggestions(event.getBuffer(), commandSource(event.getPlayer()), asksServer);
@@ -132,24 +146,21 @@ public final class NicknameCommands implements Listener, AutoCloseable {
     }
 
     private static Object commandSource(Player player) throws ReflectiveOperationException {
-        Object handle = player.getClass().getMethod("getHandle").invoke(player);
-        return handle.getClass().getMethod("createCommandSourceStack").invoke(handle);
+        Method[] methods = COMMAND_SOURCE.get(player.getClass());
+        if (methods == null) throw new NoSuchMethodException(player.getClass().getName() + ".getHandle().createCommandSourceStack()");
+        return methods[1].invoke(methods[0].invoke(player));
     }
 
-    /** Resends the tree to viewers whose visible nicknames now need a different one. */
-    private void namesChanged() {
+    /** Resends the tree to the changed viewers whose visible nicknames now need a different one. */
+    private void namesChanged(Set<UUID> viewers) {
         if (closed) return;
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            NicknameCommandTree.Needs previous = sent.get(player.getUniqueId());
-            NicknameCommandTree.Needs now = NicknameCommandTree.Needs.of(names.forViewer(player.getUniqueId()));
-            if (previous != null && !previous.equals(now)) {
-                sent.put(player.getUniqueId(), now);
-                player.updateCommands();
-            }
+        for (UUID id : trees.changed(viewers)) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null) player.updateCommands();
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR) public void onQuit(PlayerQuitEvent event) { sent.remove(event.getPlayer().getUniqueId()); }
+    @EventHandler(priority = EventPriority.MONITOR) public void onQuit(PlayerQuitEvent event) { trees.forget(event.getPlayer().getUniqueId()); }
 
     private void debug(String text) {
         if (plugin.getConfig().getBoolean("nickname-commands.debug", false)) plugin.getLogger().info("[NicknameCommands] " + text);

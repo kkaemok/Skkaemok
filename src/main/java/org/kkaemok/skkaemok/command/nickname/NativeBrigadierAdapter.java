@@ -328,13 +328,7 @@ final class NativeBrigadierAdapter {
             String remaining = builder.getRemaining();
             if (remaining.startsWith("@")) return actual;
             Object source = context.getSource();
-            NameIndex names = index.apply(source);
-            Map<String, String> renamed = new HashMap<>();
-            for (NameIndex.Identity identity : names.identities()) {
-                String preferred = names.preferred(identity);
-                if (identity.visible() && !preferred.equals(identity.account()))
-                    renamed.put(lower(identity.account()), preferred);
-            }
+            Map<String, String> renamed = index.apply(source).visibleNicknames();
             boolean quoted = !remaining.isEmpty() && StringReader.isQuotedStringStart(remaining.charAt(0));
             String entity = selected == null || quoted ? null : selected.apply(source);
             if (renamed.isEmpty() && entity == null) return actual;
@@ -342,8 +336,10 @@ final class NativeBrigadierAdapter {
             CompletableFuture<Suggestions> offered =
                     renamed.isEmpty()
                             ? Suggestions.empty()
-                            : nativeSuggestions(context, new SuggestionsBuilder(
-                                    builder.getInput().substring(0, builder.getStart()), builder.getStart()));
+                            : remaining.isEmpty()
+                                    ? actual
+                                    : nativeSuggestions(context, new SuggestionsBuilder(
+                                            builder.getInput().substring(0, builder.getStart()), builder.getStart()));
             String typed = NameIndex.key(AliasArgumentType.suggestionPrefix(remaining));
             StringRange range = StringRange.between(builder.getStart(), builder.getInput().length());
             return actual.thenCombine(offered, (nativeResult, all) -> {
