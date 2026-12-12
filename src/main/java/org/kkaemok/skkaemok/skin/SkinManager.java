@@ -24,7 +24,7 @@ public final class SkinManager {
         }
         this.storage = storage;
         this.viewerStorage = viewerStorage;
-        this.skins = new ConcurrentHashMap<>(storage.load());
+        this.skins = new ConcurrentHashMap<>(storage.load().orElseGet(Map::of));
         this.viewerSkins = new ConcurrentHashMap<>();
         loadViewerSkins();
     }
@@ -134,9 +134,11 @@ public final class SkinManager {
     }
 
     public void reload() {
-        skins.clear();
-        skins.putAll(storage.load());
-        viewerSkins.clear();
+        // A failed load keeps the skins already in use.
+        storage.load().ifPresent(loaded -> {
+            skins.keySet().retainAll(loaded.keySet());
+            skins.putAll(loaded);
+        });
         loadViewerSkins();
     }
 
@@ -149,9 +151,10 @@ public final class SkinManager {
         if (viewerStorage == null) {
             return;
         }
-        for (var targetEntry : viewerStorage.load().entrySet()) {
-            viewerSkins.put(targetEntry.getKey(), new ConcurrentHashMap<>(targetEntry.getValue()));
-        }
+        viewerStorage.load().ifPresent(loaded -> {
+            viewerSkins.keySet().retainAll(loaded.keySet());
+            loaded.forEach((target, viewers) -> viewerSkins.put(target, new ConcurrentHashMap<>(viewers)));
+        });
     }
 
     private void saveViewerSkins() {

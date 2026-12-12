@@ -28,6 +28,17 @@ class PacketEventsInstallerTest {
         assertThrows(IOException.class,()->PacketEventsInstaller.selectAsset(release(url,"",false)));
         assertThrows(IOException.class,()->PacketEventsInstaller.selectAsset(release(url.replace("github.com","evil.example"),digest,false)));
     }
+    @Test void onlyTheTestedMajorLineIsDownloaded() throws Exception {
+        String digest="sha256:"+"a".repeat(64);
+        String url="https://github.com/retrooper/packetevents/releases/download/v3.0.0/packetevents-spigot-3.0.0.jar";
+        JsonObject release=release(url,digest,false);
+        release.getAsJsonArray("assets").get(0).getAsJsonObject().addProperty("name","packetevents-spigot-3.0.0.jar");
+        IOException error=assertThrows(IOException.class,()->PacketEventsInstaller.selectAsset(release));
+        assertTrue(error.getMessage().contains("3.0.0"));
+        assertTrue(PacketEventsInstaller.testedLine("2.15.1"));
+        assertFalse(PacketEventsInstaller.testedLine("2.13.0"));
+        assertFalse(PacketEventsInstaller.testedLine("3.0.0"));
+    }
     @Test void redirectsCannotEscapeApprovedHttpsHosts() {
         for(String url:new String[]{"http://github.com/file","https://127.0.0.1/file","https://github.com.evil.example/file","https://user@github.com/file","https://github.com:8080/file"}) assertFalse(PacketEventsInstaller.safeUri(URI.create(url)));
         assertTrue(PacketEventsInstaller.safeUri(URI.create("https://release-assets.githubusercontent.com/file?signature=test")));

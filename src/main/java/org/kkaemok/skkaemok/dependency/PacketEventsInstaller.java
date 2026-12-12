@@ -39,7 +39,7 @@ public final class PacketEventsInstaller implements AutoCloseable {
     public PacketEventsInstaller(JavaPlugin plugin) { this.plugin = plugin; }
 
     public void install() {
-        plugin.getLogger().info("PacketEvents is missing. Downloading its latest stable Spigot release; restart the server once installation completes.");
+        plugin.getLogger().info("PacketEvents is missing. Downloading its latest stable 2.x Spigot release; restart the server once installation completes.");
         download = executor.submit(() -> {
             try {
                 Path plugins = plugin.getDataFolder().toPath().toAbsolutePath().getParent();
@@ -82,6 +82,9 @@ public final class PacketEventsInstaller implements AutoCloseable {
             JsonObject item = element.getAsJsonObject();
             String name = item.get("name").getAsString();
             if (!name.matches("packetevents-spigot-[0-9][A-Za-z0-9.\\-]*\\.jar")) continue;
+            String version = name.substring("packetevents-spigot-".length(), name.length() - ".jar".length());
+            if (!testedLine(version)) throw new IOException("The latest PacketEvents release is " + version
+                    + ", outside the tested 2.x line from 2.14.0. Install a supported release yourself.");
             String digest = item.has("digest") && !item.get("digest").isJsonNull() ? item.get("digest").getAsString() : "";
             if (!digest.matches("sha256:[a-fA-F0-9]{64}")) throw new IOException("Official asset has no SHA-256 digest");
             URI url = URI.create(item.get("browser_download_url").getAsString());
@@ -94,6 +97,11 @@ public final class PacketEventsInstaller implements AutoCloseable {
         }
         if (selected == null) throw new IOException("The latest release has no supported Spigot jar");
         return selected;
+    }
+
+    /** Only the major line Skkaemok is tested with is downloaded; a new major needs a manual install. */
+    static boolean testedLine(String version) {
+        return supportedVersion(version) && version.startsWith("2.");
     }
 
     static boolean safeUri(URI uri) {

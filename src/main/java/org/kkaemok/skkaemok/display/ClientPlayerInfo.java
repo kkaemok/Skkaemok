@@ -133,7 +133,7 @@ final class ClientPlayerInfo implements AutoCloseable {
         data.setListed(viewer.isListed(target));
         data.setLatency(target.getPing());
         data.setGameMode(GameMode.valueOf(target.getGameMode().name()));
-        data.setDisplayName(next.display() == null ? target.playerListName() : next.display());
+        data.setDisplayName(next.display() == null ? currentDisplay(target, previous) : next.display());
         if (previous == null) data.setShowHat(true);
         boolean tracked = !target.equals(viewer) && target.getTrackedBy().contains(viewer);
         TrackedEntityRefresh.Pairing pairing = tracked ? TrackedEntityRefresh.prepare(target, viewer) : null;
@@ -150,8 +150,19 @@ final class ClientPlayerInfo implements AutoCloseable {
 
     private void sendDisplay(Player target, Player viewer, Component display) {
         PlayerInfo data = new PlayerInfo(target.getUniqueId());
-        data.setDisplayName(display == null ? target.playerListName() : display);
+        data.setDisplayName(display == null
+                ? currentDisplay(target, observed.get(new Pair(target.getUniqueId(), viewer.getUniqueId())))
+                : display);
         api.getPlayerManager().sendPacketSilently(viewer, new WrapperPlayServerPlayerInfoUpdate(Action.UPDATE_DISPLAY_NAME, data));
+    }
+
+    /**
+     * The tab-list name the server or another plugin, such as TAB, last sent this viewer, so
+     * dropping an override restores their value; the player-list name when none was seen.
+     */
+    private static Component currentDisplay(Player target, PlayerInfo observed) {
+        Component sent = observed == null ? null : observed.getDisplayName();
+        return sent != null ? sent : target.playerListName();
     }
 
     private synchronized void rewrite(PacketSendEvent event) {

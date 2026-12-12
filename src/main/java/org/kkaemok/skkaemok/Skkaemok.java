@@ -212,7 +212,14 @@ public final class Skkaemok extends JavaPlugin {
 
         Bukkit.getPluginManager()
                 .registerEvents(new ChatCommandDecorateListener(this, nameRewriteService), this);
-        Bukkit.getPluginManager().registerEvents(new CommandInterceptor(chatNameManager), this);
+        Bukkit.getPluginManager().registerEvents(luckPermsHook.worldChangeListener(), this);
+        Bukkit.getPluginManager().registerEvents(new CommandInterceptor(
+                                chatNameManager,
+                                () ->
+                                        getConfig()
+                                                .getBoolean(
+                                                        "nickname-commands.private-message-plugin-commands",
+                                                        false)), this);
         Bukkit.getPluginManager().registerEvents(new DeathListener(nameRewriteService), this);
         Bukkit.getPluginManager().registerEvents(new AdvancementListener(nameRewriteService), this);
         Bukkit.getPluginManager()

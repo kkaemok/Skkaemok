@@ -89,6 +89,7 @@ public final class PlayerSyncListener implements Listener {
         if (skinService != null) skinService.removePlayer(player.getUniqueId());
         applyNicknameToQuitMessage(event, player);
         nametagManager.removePlayer(player);
+        chatNameService.forget(player);
     }
 
     private void applyNicknameToJoinMessage(PlayerJoinEvent event, Player player) {

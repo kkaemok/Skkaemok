@@ -108,8 +108,13 @@ public final class AppearanceService implements AutoCloseable {
             if (!validPreset(entry.getKey())
                     || entry.getValue() == null
                     || result.putIfAbsent(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue())
-                            != null)
-                throw new IOException("Invalid or duplicate appearance preset entry");
+                            != null) {
+                IOException invalid =
+                        new IOException(
+                                "Invalid or duplicate appearance preset entry: " + entry.getKey());
+                storage.rejectPresets(invalid);
+                throw invalid;
+            }
         }
         return result;
     }

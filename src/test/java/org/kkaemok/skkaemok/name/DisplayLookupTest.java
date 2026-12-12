@@ -9,6 +9,7 @@ import org.kkaemok.skkaemok.storage.NameStorage;
 import org.kkaemok.skkaemok.storage.ViewerNameStorage;
 import org.mockito.MockedStatic;
 
+import java.util.Optional;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -32,10 +33,10 @@ class DisplayLookupTest {
         Player bob = player(UUID.randomUUID(), "Bob");
 
         ViewerNameStorage viewerStorage = mock(ViewerNameStorage.class);
-        when(viewerStorage.load()).thenReturn(emptyViewerData());
+        when(viewerStorage.load()).thenReturn(Optional.of(emptyViewerData()));
         ViewerNameManager viewerNames = new ViewerNameManager(viewerStorage);
         NameStorage globalStorage = mock(NameStorage.class);
-        when(globalStorage.load()).thenReturn(Map.of(firstId, "깨목", secondId, "Other"));
+        when(globalStorage.load()).thenReturn(Optional.of(Map.of(firstId, "깨목", secondId, "Other")));
         NameManager manager = new NameManager(globalStorage, viewerNames);
         manager.setNickname(first, alex, "Admin");
         NicknameService service = new NicknameService(

@@ -21,6 +21,8 @@ public final class ChatNameService {
     private final ChatNameManager chatNameManager;
     private final VanillaTeamService vanillaTeamService;
     private final DisplayFormatter formatter;
+    /** The display name Skkaemok last set per player; only that value is ever cleared. */
+    private final java.util.Map<java.util.UUID, Component> applied = new java.util.concurrent.ConcurrentHashMap<>();
 
     public ChatNameService(
             ChatNameManager chatNameManager,
@@ -161,7 +163,7 @@ public final class ChatNameService {
         }
         String chatName = chatNameManager.getRawChatName(player);
         if (chatName == null || chatName.isBlank()) {
-            applyChatName(player, null);
+            releaseDisplayName(player);
             return;
         }
         applyChatName(player, chatName);
@@ -173,7 +175,25 @@ public final class ChatNameService {
                         player,
                         formatter.parseNickname(
                                 ChatNameFormatter.formatDisplayName(player.getName(), chatName)));
-        player.displayName(decorateName(player, cleanName));
+        Component display = decorateName(player, cleanName);
+        player.displayName(display);
+        applied.put(player.getUniqueId(), display);
+    }
+
+    /**
+     * Without a chat name the server's own display name applies. A display name set by another
+     * plugin, such as a chat or nickname plugin, is left as it is: only Skkaemok's own is cleared.
+     */
+    private void releaseDisplayName(Player player) {
+        Component ours = applied.remove(player.getUniqueId());
+        if (ours != null && ours.equals(player.displayName())) {
+            player.displayName(null);
+        }
+    }
+
+    /** Forgets a player who left; their display name is not touched. */
+    public void forget(Player player) {
+        if (player != null) applied.remove(player.getUniqueId());
     }
 
     /** Formats a stored nickname the way chat shows it, without team prefix or suffix. */

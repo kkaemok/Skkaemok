@@ -34,7 +34,9 @@ Skkaemok is a Skript addon for Paper. It changes player nametags, tab-list names
 2. Put the Skkaemok JAR in `plugins/`.
 3. Restart the server.
 
-If PacketEvents is missing, Skkaemok downloads it. Restart once more after the download finishes. To install PacketEvents yourself, set `dependencies.packetevents.auto-download: false` in `config.yml`.
+If PacketEvents is missing, Skkaemok downloads its latest stable 2.x release. Restart once more after the download finishes. To install PacketEvents yourself, set `dependencies.packetevents.auto-download: false` in `config.yml`. Do this when you run several servers, so each one has the same tested version.
+
+On a Velocity or BungeeCord network, install Skkaemok on each Paper server. Each server keeps its own saved names, so give each one its own plugin folder. See [Known Limitations](https://github.com/kkaemok/Skkaemok/wiki/Known-Limitations#velocity-and-bungeecord-networks).
 
 ## Quick start
 
@@ -59,7 +61,7 @@ command /disguise <player>:
         set nick of player for arg-1 to "<gray>Stranger" for 1 minute
 ```
 
-Names accept MiniMessage, such as `<gradient:#fe1010:#1550ee>Knight</gradient>`, and legacy codes, such as `&aKnight`.
+Names accept MiniMessage styling, such as `<gradient:#fe1010:#1550ee>Knight</gradient>`, and legacy codes, such as `&aKnight`. Click, hover and other interactive tags stay as plain text in names.
 
 Every syntax, with examples, is on the [Syntax](https://github.com/kkaemok/Skkaemok/wiki/Syntax) wiki page and on [SkriptHub](http://skripthub.net/docs/?addon=skkaemok).
 
@@ -70,6 +72,7 @@ Every syntax, with examples, is on the [Syntax](https://github.com/kkaemok/Skkae
 - **Scoreboard teams:** the real team is never changed. Skkaemok sends each viewer a copy that carries the nickname.
 - **Restarts:** hidden nametags last until either player leaves or the server restarts. Temporary changes also end on restart.
 - **Chat:** player names in chat are replaced, but the text of chat messages is never changed.
+- **Saved files:** if a file in the plugin folder fails to load, Skkaemok keeps its last values and won't overwrite the file. Fix it, then run `/skkaemok reload`.
 
 [How It Works](https://github.com/kkaemok/Skkaemok/wiki/How-It-Works) covers the details, and [Known Limitations](https://github.com/kkaemok/Skkaemok/wiki/Known-Limitations) lists what to watch out for.
 
@@ -91,9 +94,12 @@ The settings you're most likely to change in `config.yml`:
 | `format.nickname` | `auto` | How names are read: `auto`, `legacy` or `minimessage` |
 | `output.nametag` | `%team_prefix%%prefix%%nickname%%suffix%%team_suffix%` | What a nametag is built from. `%prefix%` and `%suffix%` are LuckPerms metadata |
 | `output.tablist` | `%prefix%%nickname%%suffix%` | What a tab-list name is built from |
-| `names.reject-ambiguous-aliases` | `false` | Rejects a nickname that matches another online player's account name or nickname |
+| `names.reject-ambiguous-aliases` | `false` | Rejects a nickname that matches another online player's account name or nickname. Recommended on public servers |
+| `format.nickname-tags` | `styles` | MiniMessage tags allowed in names: `styles` or `all` |
+| `nickname-commands.private-message-plugin-commands` | `false` | Also lets other plugins' `/msg`, `/tell` and `/w` accept chat names |
 | `skin.mineskin.api-key` | empty | Optional MineSkin key for skins loaded from URLs |
 | `tab.integration` | `true` | Uses TAB's API for global tab-list names when TAB is installed |
+| `tab.manage-names` | `true` | Set to `false` when another plugin owns the tab list, such as TAB on a proxy |
 | `update-checker.enabled` | `true` | Tells operators when a new release is out |
 
 ## Documentation

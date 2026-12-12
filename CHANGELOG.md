@@ -79,3 +79,53 @@
   viewer, and the source of `save appearance`, stays one player. A batch of
   changes refreshes snapshots once and each target's display once, after every
   value is stored.
+- A data file that fails to load is no longer overwritten. Skkaemok logs the
+  error, keeps the values it loaded before and refuses to save that file until
+  it loads again. Previously a later save replaced `viewer-names.json` with an
+  empty file, and a failed `/skkaemok reload` dropped every loaded value. This
+  covers every store, including `appearance-presets.json`.
+- While TAB formats the tab list, TAB is the only writer of each player's
+  shared tab-list name. Skkaemok sends its own name only to viewers with a
+  viewer-specific tablist value, and resetting that value gives the name back
+  to TAB. Previously both wrote the name and the last packet won.
+- Custom tab-list names are set again after TAB reloads or reloads a player.
+  If TAB is installed with tab-list name formatting turned off, Skkaemok warns
+  once and writes the names itself.
+- A reset, `tab.integration: false` or disabling Skkaemok clears only a TAB
+  custom name that Skkaemok set and nobody changed since. Turning integration
+  off now releases the name instead of leaving it in TAB.
+- Added `tab.manage-names`. Set it to `false` when another plugin owns the tab
+  list, such as TAB on a proxy, and Skkaemok writes no tab-list names.
+- Removing a player's last LuckPerms prefix or suffix, or showing a hidden
+  nametag, puts the player back into its real team on the viewer's client.
+  Previously the player lost its team color and options until the next team
+  update.
+- Names players can set accept only styling tags by default: colors,
+  decorations, gradient, rainbow, transition, reset and font. Click, hover,
+  insertion, selector, score and NBT tags stay as plain text, so a name can no
+  longer run a command for whoever clicks it. `format.nickname-tags: all`
+  restores every tag. Chat names in vanilla command output are parsed the same
+  way.
+- A `%` in a global tablist name reaches TAB as a full-width `％`, so a player
+  can no longer use TAB placeholders in their own name. Placeholders in
+  `tab.custom-name-format` still work.
+- `/msg`, `/tell` and `/w` match chat names only among players the sender can
+  see. A vanished player's chat name no longer resolves or makes another name
+  ambiguous.
+- Only the vanilla `/msg`, `/tell` and `/w` are rewritten. Another plugin's
+  command of the same name, such as EssentialsX's `/msg`, is left alone unless
+  `nickname-commands.private-message-plugin-commands` is `true`.
+- Nametags and tab-list names update when a player's LuckPerms contexts
+  change or the player changes world, so world-specific prefixes apply at once.
+- Without a chat name, Skkaemok no longer sets the player's Bukkit display
+  name. Resetting a chat name clears the display name only if Skkaemok set it,
+  so a chat formatter's display name stays.
+- Resetting a skin keeps a skin that another plugin applied after Skkaemok's.
+  If another plugin replaces Skkaemok's skin, that skin becomes the one a
+  later reset restores.
+- The recorded source of a skin loaded from a URL no longer includes the
+  URL's query string, which can hold access tokens.
+- The PacketEvents download no longer installs a new major version. It
+  installs only the tested 2.x line and otherwise asks for a manual install.
+- The wiki covers supported server versions, networks, other scoreboard
+  plugins, duplicate nicknames and large servers.

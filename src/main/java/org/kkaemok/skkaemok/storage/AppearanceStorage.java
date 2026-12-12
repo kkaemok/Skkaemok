@@ -17,20 +17,40 @@ public final class AppearanceStorage {
             new TypeToken<List<TimedOverrides.Recovery>>() {}.getType();
     private final Path folder;
     private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
+    /** Set while the presets file has failed to load; it is not overwritten until it loads. */
+    private volatile IOException presetsFailure;
 
     public AppearanceStorage(Path folder) {
         this.folder = folder;
     }
 
     public Map<String, Appearance> presets() throws IOException {
-        return read("appearance-presets.json", PRESETS, new LinkedHashMap<>());
+        try {
+            Map<String, Appearance> presets = read("appearance-presets.json", PRESETS, new LinkedHashMap<>());
+            presetsFailure = null;
+            return presets;
+        } catch (IOException ex) {
+            presetsFailure = ex;
+            throw ex;
+        }
     }
 
     public List<TimedOverrides.Recovery> recovery() throws IOException {
         return read("temporary-appearances.json", RECOVERY, List.of());
     }
 
+    /** Marks loaded presets as invalid: the file is kept as it is until it loads again. */
+    public void rejectPresets(IOException cause) {
+        presetsFailure = cause;
+    }
+
     public void savePresets(Map<String, Appearance> presets) throws IOException {
+        IOException failure = presetsFailure;
+        if (failure != null)
+            throw new IOException(
+                    "Not saving appearance-presets.json because it failed to load. Fix or restore"
+                            + " the file, then run /skkaemok reload.",
+                    failure);
         AtomicJsonFile.write(
                 folder.resolve("appearance-presets.json"), gson.toJson(presets, PRESETS));
     }
@@ -47,7 +67,7 @@ public final class AppearanceStorage {
             T result = gson.fromJson(Files.readString(path, StandardCharsets.UTF_8), type);
             if (result == null) throw new IOException("Empty appearance storage: " + file);
             return result;
-        } catch (JsonParseException | IllegalArgumentException ex) {
+        } catch (RuntimeException ex) {
             throw new IOException("Invalid appearance storage: " + file, ex);
         }
     }

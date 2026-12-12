@@ -36,7 +36,7 @@ public final class ChatNameManager {
         }
         this.storage = storage;
         this.viewerNames = viewerNames;
-        this.chatNames = new ConcurrentHashMap<>(storage.load());
+        this.chatNames = new ConcurrentHashMap<>(storage.load().orElseGet(Map::of));
     }
 
     public String getRawChatName(Player player) {
@@ -110,8 +110,8 @@ public final class ChatNameManager {
     }
 
     public void reload() {
-        chatNames.clear();
-        chatNames.putAll(storage.load());
+        // A failed load keeps the values already in use.
+        storage.load().ifPresent(loaded -> replace(chatNames, loaded));
         changeListener.changed(null, null);
     }
 
@@ -145,5 +145,10 @@ public final class ChatNameManager {
             throw new java.io.UncheckedIOException(ex);
         }
         changeListener.changed(target, null);
+    }
+
+    private static <V> void replace(Map<UUID, V> live, Map<UUID, V> loaded) {
+        live.keySet().retainAll(loaded.keySet());
+        live.putAll(loaded);
     }
 }

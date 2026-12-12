@@ -241,7 +241,8 @@ public final class NameRewriteService {
 
     private Component buildVanillaCommandDisplay(String displayName, VanillaTeamService.TeamInfo teamInfo) {
         Component prefix = applyTeamColor(teamInfo.prefix(), teamInfo);
-        Component name = applyTeamColor(formatter.parseOutput(displayName), teamInfo);
+        // The chat name is player-settable, so it is parsed like a nickname: styling only.
+        Component name = applyTeamColor(formatter.parseNickname(displayName), teamInfo);
         Component suffix = applyTeamColor(teamInfo.suffix(), teamInfo);
         return Component.empty()
                 .append(prefix)

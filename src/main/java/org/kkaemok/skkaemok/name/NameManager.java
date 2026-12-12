@@ -33,7 +33,7 @@ public final class NameManager {
         }
         this.storage = storage;
         this.viewerNames = viewerNames;
-        this.nicknames = new ConcurrentHashMap<>(storage.load());
+        this.nicknames = new ConcurrentHashMap<>(storage.load().orElseGet(Map::of));
     }
 
     public String loadNickname(Player player) {
@@ -113,8 +113,8 @@ public final class NameManager {
     }
 
     public void reload() {
-        nicknames.clear();
-        nicknames.putAll(storage.load());
+        // A failed load keeps the values already in use.
+        storage.load().ifPresent(loaded -> replace(nicknames, loaded));
         changeListener.changed(null, null);
     }
 
@@ -148,5 +148,10 @@ public final class NameManager {
             throw new java.io.UncheckedIOException(ex);
         }
         changeListener.changed(target, null);
+    }
+
+    private static <V> void replace(Map<UUID, V> live, Map<UUID, V> loaded) {
+        live.keySet().retainAll(loaded.keySet());
+        live.putAll(loaded);
     }
 }

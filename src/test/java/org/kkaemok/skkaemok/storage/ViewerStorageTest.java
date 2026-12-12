@@ -23,6 +23,7 @@ class ViewerStorageTest {
     void roundTripsUnicodeViewerNames() {
         JavaPlugin plugin = mock(JavaPlugin.class);
         when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+        when(plugin.getLogger()).thenReturn(java.util.logging.Logger.getLogger("test"));
         ViewerNameStorage storage = new ViewerNameStorage(plugin);
         UUID target = UUID.randomUUID();
         UUID viewer = UUID.randomUUID();
@@ -32,7 +33,7 @@ class ViewerStorageTest {
         data.get(NameChannel.CHAT).put(target, Map.of(viewer, "éclair"));
 
         storage.save(data);
-        Map<NameChannel, Map<UUID, Map<UUID, String>>> loaded = storage.load();
+        Map<NameChannel, Map<UUID, Map<UUID, String>>> loaded = storage.load().orElseThrow();
 
         assertEquals("깨목😀", loaded.get(NameChannel.NAMETAG).get(target).get(viewer));
         assertEquals("玩家", loaded.get(NameChannel.TABLIST).get(target).get(viewer));
@@ -43,13 +44,14 @@ class ViewerStorageTest {
     void roundTripsViewerSkins() {
         JavaPlugin plugin = mock(JavaPlugin.class);
         when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
+        when(plugin.getLogger()).thenReturn(java.util.logging.Logger.getLogger("test"));
         ViewerSkinStorage storage = new ViewerSkinStorage(plugin);
         UUID target = UUID.randomUUID();
         UUID viewer = UUID.randomUUID();
         SkinData skin = new SkinData("texture", "signature", "test", 123L);
 
         storage.save(Map.of(target, Map.of(viewer, skin)));
-        SkinData loaded = storage.load().get(target).get(viewer);
+        SkinData loaded = storage.load().orElseThrow().get(target).get(viewer);
 
         assertEquals("texture", loaded.getValue());
         assertEquals("signature", loaded.getSignature());

@@ -22,7 +22,7 @@ Native Brigadier player, entity, game-profile and score-holder arguments accept 
 - **Spaces:** names containing spaces must be quoted, such as `/tp "Knight of Eclipse"`. Suggestions continue after a space inside the quote.
 - **What an alias matches:** the nickname's visible text, without LuckPerms and scoreboard decorations.
 - **Duplicate nicknames:** if two visible players share one, use their account names.
-- **Private messages:** `/msg`, `/tell` and `/w` also accept a player's chat name.
+- **Private messages:** `/msg`, `/tell` and `/w` also accept a player's chat name. Only players the sender can see are matched, so a vanished player's chat name neither resolves nor makes another name ambiguous. Only the vanilla commands are rewritten. To rewrite another plugin's command of the same name, such as EssentialsX's `/msg`, set `nickname-commands.private-message-plugin-commands: true`.
 
 This needs source-aware Brigadier parsing, verified on Paper 1.21.8 and 26.2, and Leaf 26.3. Older servers keep native command handling.
 
@@ -76,9 +76,21 @@ Presets capture the raw overrides for all three name channels and any stored ski
 
 Skkaemok resolves the target separately for every online viewer. The profile fragment is unique in that viewer's player list and uses the original UUID and skin, unless a skin override is set. Changing only team decorations updates the existing team and any affected tablist display component.
 
-Global tablist values use TAB's custom-name API when TAB integration is enabled. Viewer-specific tablist values use PLAYER_INFO packets, because TAB stores one global value per player. TAB configurations that keep replacing PLAYER_INFO or scoreboard-team packets can still override Skkaemok. The delayed reapply (`tab.reapply`) handles normal late updates.
+**Tab-list names and TAB.** Each player's shared tab-list name has one writer:
+
+- **TAB formats the tab list:** Skkaemok passes global tablist values to TAB's custom-name API and sends no tab-list name of its own. A viewer-specific tablist value goes to that viewer only, as a PLAYER_INFO packet, because TAB stores one global value per player. Resetting the viewer value gives the name back to TAB.
+- **TAB reloads, or a player is reloaded in TAB:** TAB forgets the custom names, so Skkaemok sets them again.
+- **TAB is installed with tab-list name formatting turned off:** Skkaemok logs one warning and writes the names itself.
+- **Releasing a name:** a reset, `tab.integration: false` or disabling Skkaemok clears only a custom name Skkaemok set. If another plugin changed it since, that plugin's name stays.
+- **`tab.manage-names: false`:** Skkaemok writes no tab-list names at all. Use it when another plugin owns the tab list, such as TAB on a Velocity or BungeeCord proxy, which a backend server cannot detect. Viewer-specific tablist values then have no effect.
+
+TAB configurations that keep replacing PLAYER_INFO or scoreboard-team packets can still override Skkaemok. The delayed reapply (`tab.reapply`) handles normal late updates.
+
+**LuckPerms.** Prefixes and suffixes are read again when LuckPerms recalculates a player, when the player's contexts change and when the player changes world. Updates for one player within a tick are combined.
 
 Per-viewer chat names are applied to outgoing fields that expose the sender or its decorated display name. Signed and unsigned message bodies are never changed, so chat plugins that bake a name into the message body keep their own rendering.
+
+A global chat name is also set as the player's Bukkit display name. Without a chat name, Skkaemok leaves the display name alone. Resetting the chat name clears the display name only if it is still the one Skkaemok set, so a display name from another plugin stays.
 
 ### Hidden nametags
 
@@ -128,6 +140,10 @@ A nametag template without `%nickname%` falls back to the default.
 
 When the profile name differs from the tablist name, Skkaemok sends an explicit display name, so the tab list never falls back to the profile name.
 
+**Formatting in names players can set.** Nicknames, chat names and tablist names accept only styling tags by default: colors, decorations, `gradient`, `rainbow`, `transition`, `reset` and `font`. Other MiniMessage tags, such as `click`, `hover`, `insert`, `selector`, `score` and `nbt`, stay as plain text, so a name cannot run a command or open a link for whoever clicks it. Templates in `config.yml` and LuckPerms metadata keep every tag. On servers where players can never choose these names, `format.nickname-tags: all` allows every tag in names too.
+
+TAB expands `%placeholders%` in custom names. The `tab.custom-name-format` template may use them, but a `%` inside the name itself reaches TAB as a full-width `％`, so a player cannot show another player's placeholder values.
+
 ## Storage
 
 - **Global names and skins:** `nicknames.json`, `tablist-names.json`, `chat-names.json` and `skins.json`.
@@ -135,6 +151,10 @@ When the profile name differs from the tablist name, Skkaemok sends an explicit 
 - **Presets:** `appearance-presets.json`.
 
 Files are loaded into in-memory indexes. Packet handling and expressions never read from disk. Offline edits use player UUIDs and take effect when the player joins.
+
+**A file that fails to load is never overwritten.** If a file can't be read or parsed, Skkaemok logs an error, keeps the values it loaded before (none, at startup) and refuses to write that file. Changes that would be saved to it fail with a reason. Fix or restore the file, then run `/skkaemok reload`. The other files keep working. An entry with an invalid UUID or value is skipped with a warning, and the rest of the file still loads.
+
+Each server writes its own files. Never point two servers at one writable plugin folder: each holds its own copy in memory, and the server that saves last replaces the other's changes. See [[Known Limitations]] for networks.
 
 ## Testing
 

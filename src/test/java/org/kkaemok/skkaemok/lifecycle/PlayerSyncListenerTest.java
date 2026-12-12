@@ -46,6 +46,7 @@ class PlayerSyncListenerTest {
         NameManager names = mock(NameManager.class);
         Player player = mock(Player.class);
         when(player.getName()).thenReturn("Gradient_Bot");
+        when(player.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
         when(names.loadNickname(player)).thenReturn("<gradient:#fe1010:#1550ee>Knight</gradient>");
         var listener = new PlayerSyncListener(names, mock(SkinManager.class), mock(NametagManager.class),
                 mock(TablistNameManager.class), chat);

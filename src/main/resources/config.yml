@@ -25,6 +25,12 @@ tab:
   # Per-viewer tablist overrides always use PLAYER_INFO packets because TAB's
   # customtabname API stores one global value per target player.
   integration: true
+  # While TAB formats the tab list, TAB is the only writer of each player's shared tab-list
+  # name. Skkaemok sends its own name only to viewers with a per-viewer tablist override.
+  # false -> Skkaemok sends no tab-list names at all and sets no TAB custom names. Use this
+  # when another plugin owns the tab list, such as TAB on a Velocity or BungeeCord proxy,
+  # which a backend server cannot detect. Per-viewer tablist overrides then have no effect.
+  manage-names: true
   # Value passed to TAB API when TAB integration is active.
   # %prefix%/%suffix% use vanilla team decorations. LuckPerms is kept to nametags.
   # Available tokens: %prefix% %nickname% %suffix% %original%
@@ -51,6 +57,10 @@ dependencies:
 
 nickname-commands:
   debug: false
+  # /msg, /tell and /w accept a recipient's chat name among the players the sender can see.
+  # Only the vanilla commands are rewritten. true -> also rewrite another plugin's command of
+  # the same name, such as EssentialsX's /msg or /essentials:msg.
+  private-message-plugin-commands: false
 
 names:
   # These aliases cannot be used as player names in native commands.
@@ -63,6 +73,12 @@ format:
   luckperms: auto
   nickname: auto
   output: auto
+  # MiniMessage tags parsed in nicknames, chat names and tablist names, which players may set:
+  # styles -> colors, decorations, gradient, rainbow, transition, reset and font only. Click,
+  #           hover, insertion, selector, score, NBT and other tags stay as plain text, so a
+  #           name cannot run commands for whoever clicks it.
+  # all    -> every MiniMessage tag. Use only when players can never choose these names.
+  nickname-tags: styles
 
 output:
   # Nametag composition around the profile-name section.

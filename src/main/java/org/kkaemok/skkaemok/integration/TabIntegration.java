@@ -24,11 +24,22 @@ public final class TabIntegration {
     }
 
     public TabStrategy strategy() {
+        if (!managesTabListNames()) {
+            return TabStrategy.DIRECT;
+        }
         if (!plugin.getConfig().getBoolean("tab.integration",
                 plugin.getConfig().getBoolean("integration.tab.use-customtabname", true))) {
             return TabStrategy.DIRECT;
         }
         return isLocalTabAvailable() ? TabStrategy.TAB_API : TabStrategy.DIRECT;
+    }
+
+    /**
+     * False leaves tab-list names to another plugin, such as TAB running on a proxy, which this
+     * server cannot detect: Skkaemok then sends no tab-list names and sets no TAB custom names.
+     */
+    public boolean managesTabListNames() {
+        return plugin.getConfig().getBoolean("tab.manage-names", true);
     }
 
     public boolean shouldManageDisplay() {

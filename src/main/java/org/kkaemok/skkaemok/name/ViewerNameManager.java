@@ -33,7 +33,7 @@ public final class ViewerNameManager {
         for (NameChannel channel : NameChannel.values()) {
             values.put(channel, new ConcurrentHashMap<>());
         }
-        replaceWith(storage.load());
+        storage.load().ifPresent(this::replaceWith);
     }
 
     public String getRaw(NameChannel channel, Player target, Player viewer) {
@@ -90,7 +90,8 @@ public final class ViewerNameManager {
     }
 
     public void reload() {
-        replaceWith(storage.load());
+        // A failed load keeps the values already in use.
+        storage.load().ifPresent(this::replaceWith);
         changeListener.changed(null, null);
     }
 
@@ -102,11 +103,9 @@ public final class ViewerNameManager {
         for (NameChannel channel : NameChannel.values()) {
             ConcurrentHashMap<UUID, ConcurrentHashMap<UUID, String>> channelValues =
                     values.get(channel);
-            channelValues.clear();
-            Map<UUID, Map<UUID, String>> loadedChannel = loaded.get(channel);
-            if (loadedChannel == null) {
-                continue;
-            }
+            Map<UUID, Map<UUID, String>> loadedChannel = loaded.getOrDefault(channel, Map.of());
+            // Replace entries in place so readers on other threads never see an empty channel.
+            channelValues.keySet().retainAll(loadedChannel.keySet());
             for (var targetEntry : loadedChannel.entrySet()) {
                 channelValues.put(
                         targetEntry.getKey(), new ConcurrentHashMap<>(targetEntry.getValue()));

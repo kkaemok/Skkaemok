@@ -31,4 +31,12 @@ class SkinUrlTest {
     void rejectsInvalidOrUnsafeForms(String url) {
         assertNull(SkinService.normalizeUrl(url));
     }
+
+    @org.junit.jupiter.api.Test
+    void recordedSourceDropsTheQuery() {
+        assertEquals("https://example.com/skins/knight.png",
+                SkinService.sourceLabel(SkinService.normalizeUrl(
+                        "https://example.com/skins/knight.png?token=secret&expires=1")));
+        assertEquals("https://example.com/skin.png", SkinService.sourceLabel("https://example.com/skin.png"));
+    }
 }

@@ -1,6 +1,9 @@
 package org.kkaemok.skkaemok.command.nickname;
 
 import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandMap;
+import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -9,17 +12,32 @@ import org.kkaemok.skkaemok.chat.ChatNameManager;
 
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
+/**
+ * Lets the vanilla {@code /msg}, {@code /tell} and {@code /w} accept a recipient's chat name by
+ * replacing it with the account name. Only players the sender can see are matched. Another
+ * plugin's command of the same name is left alone unless
+ * {@code nickname-commands.private-message-plugin-commands} is true, since its own name rules
+ * may differ.
+ */
 public final class CommandInterceptor implements Listener {
     private static final Set<String> PRIVATE_MESSAGE_COMMANDS = Set.of("msg", "tell", "w");
 
     private final ChatNameManager chatNameManager;
+    private final BooleanSupplier pluginCommands;
 
     public CommandInterceptor(ChatNameManager chatNameManager) {
-        if (chatNameManager == null) {
+        this(chatNameManager, () -> false);
+    }
+
+    /** {@code pluginCommands}: also rewrite other plugins' commands named msg, tell or w. */
+    public CommandInterceptor(ChatNameManager chatNameManager, BooleanSupplier pluginCommands) {
+        if (chatNameManager == null || pluginCommands == null) {
             throw new IllegalArgumentException("ChatNameManager cannot be null");
         }
         this.chatNameManager = chatNameManager;
+        this.pluginCommands = pluginCommands;
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -42,7 +60,8 @@ public final class CommandInterceptor implements Listener {
             return null;
         }
 
-        String commandName = normalizeCommandName(message.substring(commandStart, commandEnd));
+        String label = message.substring(commandStart, commandEnd).toLowerCase(Locale.ROOT);
+        String commandName = normalizeCommandName(label);
         if (!PRIVATE_MESSAGE_COMMANDS.contains(commandName)) {
             return null;
         }
@@ -61,6 +80,9 @@ public final class CommandInterceptor implements Listener {
         if (targetInput.startsWith("@") || targetInput.indexOf('"') >= 0 || targetInput.indexOf('\'') >= 0) {
             return null;
         }
+        if (!pluginCommands.getAsBoolean() && ownedByPlugin(label)) {
+            return null;
+        }
 
         Player target = findPlayerByChatName(targetInput, viewer);
         if (target == null) {
@@ -76,6 +98,15 @@ public final class CommandInterceptor implements Listener {
                 + originalName
                 + message.substring(targetEnd);
         return new PrivateMessageTarget(target, modifiedCommand);
+    }
+
+    /** True when the label names another plugin's command rather than the vanilla one. */
+    private static boolean ownedByPlugin(String label) {
+        int namespace = label.indexOf(':');
+        if (namespace >= 0) return !label.substring(0, namespace).equals("minecraft");
+        CommandMap commands = Bukkit.getCommandMap();
+        Command command = commands == null ? null : commands.getCommand(label);
+        return command instanceof PluginIdentifiableCommand;
     }
 
     private String normalizeCommandName(String commandToken) {
@@ -122,6 +153,8 @@ public final class CommandInterceptor implements Listener {
         }
         Player match = null;
         for (Player player : Bukkit.getOnlinePlayers()) {
+            // A hidden player must not match or make a visible player's alias ambiguous.
+            if (viewer != null && !player.equals(viewer) && !viewer.canSee(player)) continue;
             String configuredChatName = chatNameManager.resolveChatName(player, viewer);
             if (chatName.equalsIgnoreCase(configuredChatName)) {
                 if (match != null) {

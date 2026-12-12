@@ -24,7 +24,7 @@ public final class TablistNameManager {
         }
         this.storage = storage;
         this.viewerNames = viewerNames;
-        this.tablistNames = new ConcurrentHashMap<>(storage.load());
+        this.tablistNames = new ConcurrentHashMap<>(storage.load().orElseGet(Map::of));
     }
 
     public String getRawTablistName(Player player) {
@@ -99,8 +99,8 @@ public final class TablistNameManager {
     }
 
     public void reload() {
-        tablistNames.clear();
-        tablistNames.putAll(storage.load());
+        // A failed load keeps the values already in use.
+        storage.load().ifPresent(loaded -> replace(tablistNames, loaded));
     }
 
     public void saveNow() {
@@ -132,5 +132,10 @@ public final class TablistNameManager {
         } catch (java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }
+    }
+
+    private static <V> void replace(Map<UUID, V> live, Map<UUID, V> loaded) {
+        live.keySet().retainAll(loaded.keySet());
+        live.putAll(loaded);
     }
 }

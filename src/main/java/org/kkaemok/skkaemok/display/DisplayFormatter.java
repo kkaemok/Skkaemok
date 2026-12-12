@@ -2,6 +2,8 @@ package org.kkaemok.skkaemok.display;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.kyori.adventure.text.minimessage.tag.standard.StandardTags;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -25,6 +27,22 @@ public final class DisplayFormatter {
     private final LegacyComponentSerializer legacyAmpersand;
     private final LegacyComponentSerializer legacySection;
     private final MiniMessage miniMessage;
+    /**
+     * Nicknames, chat names and tab-list names often come from players. Only styling is parsed
+     * in them: click, hover, insertion, selector, score, NBT and similar tags would let a name
+     * run commands for whoever clicks it, or show server data. Other tags stay as plain text.
+     */
+    private final MiniMessage styleOnly = MiniMessage.builder()
+            .tags(TagResolver.resolver(
+                    StandardTags.color(),
+                    StandardTags.decorations(),
+                    StandardTags.gradient(),
+                    StandardTags.rainbow(),
+                    StandardTags.transition(),
+                    StandardTags.reset(),
+                    StandardTags.font()))
+            .build();
+    private boolean nicknameAllTags;
 
     private FormatMode luckPermsFormat;
     private FormatMode nicknameFormat;
@@ -52,6 +70,7 @@ public final class DisplayFormatter {
     public void reload() {
         this.luckPermsFormat = parseMode(plugin.getConfig().getString("format.luckperms", "auto"));
         this.nicknameFormat = parseMode(plugin.getConfig().getString("format.nickname", "auto"));
+        this.nicknameAllTags = "all".equalsIgnoreCase(plugin.getConfig().getString("format.nickname-tags", "styles"));
         this.outputFormat = parseMode(plugin.getConfig().getString("format.output", "auto"));
     }
 
@@ -60,7 +79,7 @@ public final class DisplayFormatter {
     }
 
     public Component parseNickname(String input) {
-        return parse(input, nicknameFormat);
+        return parse(input, nicknameFormat, nicknameAllTags ? miniMessage : styleOnly);
     }
 
     public Component parseOutput(String input) {
@@ -82,12 +101,16 @@ public final class DisplayFormatter {
     }
 
     private Component parse(String input, FormatMode mode) {
+        return parse(input, mode, miniMessage);
+    }
+
+    private Component parse(String input, FormatMode mode, MiniMessage parser) {
         if (input == null || input.isEmpty()) {
             return Component.empty();
         }
         FormatMode resolved = mode == FormatMode.AUTO ? detectFormat(input) : mode;
         return switch (resolved) {
-            case MINIMESSAGE -> parseMiniMessage(input);
+            case MINIMESSAGE -> parseMiniMessage(input, parser);
             case LEGACY -> legacyAmpersand.deserialize(normalizeLegacy(input));
             default -> Component.text(input);
         };
@@ -127,9 +150,9 @@ public final class DisplayFormatter {
         return FormatMode.LEGACY;
     }
 
-    private Component parseMiniMessage(String input) {
+    private Component parseMiniMessage(String input, MiniMessage parser) {
         try {
-            return miniMessage.deserialize(input);
+            return parser.deserialize(input);
         } catch (Exception ignored) {
             return legacyAmpersand.deserialize(normalizeLegacy(input));
         }

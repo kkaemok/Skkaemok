@@ -99,6 +99,29 @@ class SkinProfileLifecycleTest {
         verify(player, never()).setPlayerProfile(any());
     }
 
+    @Test
+    void resetKeepsASkinAnotherPluginAppliedAfterSkkaemok() {
+        service.applyStoredSkin(player);
+        Set<ProfileProperty> external = Set.of(new ProfileProperty("textures", "external", "other"));
+        nativeProperties.set(external);
+        stored.set(null);
+        service.applyStoredSkin(player);
+        assertEquals(external, nativeProperties.get(), "the newer texture is not replaced by the old snapshot");
+    }
+
+    @Test
+    void aSkinAnotherPluginAppliedBecomesTheOneAResetGivesBack() {
+        service.applyStoredSkin(player);
+        Set<ProfileProperty> external = Set.of(new ProfileProperty("textures", "external", "other"));
+        nativeProperties.set(external);
+        stored.set(new SkinData("replacement", "signed", "", 1));
+        service.applyStoredSkin(player);
+        assertEquals(Set.of(new ProfileProperty("textures", "replacement", "signed")), nativeProperties.get());
+        stored.set(null);
+        service.applyStoredSkin(player);
+        assertEquals(external, nativeProperties.get());
+    }
+
     private static PlayerProfile profile(Set<ProfileProperty> values) {
         PlayerProfile profile = mock(PlayerProfile.class);
         Set<ProfileProperty> properties = new HashSet<>(values);

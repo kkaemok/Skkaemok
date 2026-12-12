@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.kkaemok.skkaemok.storage.SkinStorage;
 import org.kkaemok.skkaemok.storage.ViewerSkinStorage;
 
+import java.util.Optional;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -23,8 +24,8 @@ class ViewerSkinResolutionTest {
         SkinData override = new SkinData("viewer", "sig", "viewer", 2L);
         SkinStorage globalStorage = mock(SkinStorage.class);
         ViewerSkinStorage viewerStorage = mock(ViewerSkinStorage.class);
-        when(globalStorage.load()).thenReturn(new HashMap<>(Map.of(targetId, global)));
-        when(viewerStorage.load()).thenReturn(new HashMap<>());
+        when(globalStorage.load()).thenReturn(Optional.of(new HashMap<>(Map.of(targetId, global))));
+        when(viewerStorage.load()).thenReturn(Optional.of(new HashMap<>()));
         SkinManager manager = new SkinManager(globalStorage, viewerStorage);
         Player target = player(targetId);
         Player alex = player(UUID.randomUUID());

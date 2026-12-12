@@ -9,6 +9,7 @@ import org.kkaemok.skkaemok.storage.TablistNameStorage;
 import org.kkaemok.skkaemok.storage.ViewerNameStorage;
 import org.kkaemok.skkaemok.tablist.TablistNameManager;
 
+import java.util.Optional;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
@@ -25,12 +26,12 @@ class ViewerNameResolutionTest {
     @Test
     void resolvesViewerThenGlobalThenOriginalAndTracksActualOverridesSeparately() {
         ViewerNameStorage viewerStorage = mock(ViewerNameStorage.class);
-        when(viewerStorage.load()).thenReturn(emptyViewerData());
+        when(viewerStorage.load()).thenReturn(Optional.of(emptyViewerData()));
         ViewerNameManager viewerNames = new ViewerNameManager(viewerStorage);
 
         NameStorage globalStorage = mock(NameStorage.class);
         UUID targetId = UUID.randomUUID();
-        when(globalStorage.load()).thenReturn(Map.of(targetId, "깨목"));
+        when(globalStorage.load()).thenReturn(Optional.of(Map.of(targetId, "깨목")));
         NameManager names = new NameManager(globalStorage, viewerNames);
 
         Player target = player(targetId, "Steve");
@@ -59,7 +60,7 @@ class ViewerNameResolutionTest {
     @Test
     void keepsNameChannelsIndependent() {
         ViewerNameStorage viewerStorage = mock(ViewerNameStorage.class);
-        when(viewerStorage.load()).thenReturn(emptyViewerData());
+        when(viewerStorage.load()).thenReturn(Optional.of(emptyViewerData()));
         ViewerNameManager names = new ViewerNameManager(viewerStorage);
         Player target = player(UUID.randomUUID(), "Steve");
         Player viewer = player(UUID.randomUUID(), "Alex");
@@ -76,7 +77,7 @@ class ViewerNameResolutionTest {
     @Test
     void tablistAndChatManagersUseTheSameViewerGlobalOriginalOrder() {
         ViewerNameStorage viewerStorage = mock(ViewerNameStorage.class);
-        when(viewerStorage.load()).thenReturn(emptyViewerData());
+        when(viewerStorage.load()).thenReturn(Optional.of(emptyViewerData()));
         ViewerNameManager viewerNames = new ViewerNameManager(viewerStorage);
         UUID targetId = UUID.randomUUID();
         Player target = player(targetId, "Steve");
@@ -84,10 +85,10 @@ class ViewerNameResolutionTest {
         Player bob = player(UUID.randomUUID(), "Bob");
 
         TablistNameStorage tabStorage = mock(TablistNameStorage.class);
-        when(tabStorage.load()).thenReturn(Map.of(targetId, "테스트"));
+        when(tabStorage.load()).thenReturn(Optional.of(Map.of(targetId, "테스트")));
         TablistNameManager tabNames = new TablistNameManager(tabStorage, viewerNames);
         ChatNameStorage chatStorage = mock(ChatNameStorage.class);
-        when(chatStorage.load()).thenReturn(Map.of(targetId, "玩家"));
+        when(chatStorage.load()).thenReturn(Optional.of(Map.of(targetId, "玩家")));
         ChatNameManager chatNames = new ChatNameManager(chatStorage, viewerNames);
 
         tabNames.setTablistName(target, alex, "Admin");

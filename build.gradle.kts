@@ -52,6 +52,7 @@ dependencies {
     testImplementation("com.github.retrooper:packetevents-spigot:2.14.0")
     testImplementation("com.mojang:brigadier:1.3.10")
     testImplementation("com.github.SkriptLang:Skript:2.17.1")
+    testImplementation("net.luckperms:api:5.4")
     // PacketEvents encodes wrappers into Netty buffers; Paper provides Netty at runtime.
     testRuntimeOnly("io.netty:netty-buffer:4.1.118.Final")
 }

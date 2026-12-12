@@ -99,4 +99,52 @@ class NametagVisibilityTest {
             assertEquals(List.of("Steve"), List.copyOf(shown.get(1).getPlayers()));
         }
     }
+
+    @Test
+    void removingTheLastPrefixRestoresTheRealTeamMembership() {
+        try (NametagHarness harness = new NametagHarness()) {
+            Scoreboard scoreboard = mock(Scoreboard.class);
+            Team red = mock(Team.class);
+            when(red.getName()).thenReturn("red");
+            when(red.displayName()).thenReturn(Component.text("Red"));
+            when(red.prefix()).thenReturn(Component.empty());
+            when(red.suffix()).thenReturn(Component.empty());
+            when(red.getOption(any())).thenReturn(Team.OptionStatus.ALWAYS);
+            when(scoreboard.getEntryTeam("Steve")).thenReturn(red);
+            harness.mainScoreboard = scoreboard;
+            harness.capture = true;
+            Player steve = harness.join("Steve"), alex = harness.join("Alex");
+            doReturn("[Admin] ").when(harness.luckPerms).getPrefix(steve.getUniqueId());
+            harness.manager.refreshDecorations(steve);
+            assertEquals(TeamMode.CREATE, teams(harness, alex).getLast().getTeamMode());
+
+            harness.resetCounters();
+            doReturn(null).when(harness.luckPerms).getPrefix(steve.getUniqueId());
+            harness.manager.refreshDecorations(steve);
+            List<WrapperPlayServerTeams> released = teams(harness, alex);
+            assertEquals(2, released.size());
+            assertEquals(TeamMode.REMOVE, released.get(0).getTeamMode());
+            assertEquals(TeamMode.ADD_ENTITIES, released.get(1).getTeamMode());
+            assertEquals("red", released.get(1).getTeamName());
+            assertEquals(List.of("Steve"), List.copyOf(released.get(1).getPlayers()));
+        }
+    }
+
+    @Test
+    void playersWithoutARealTeamAreNotAddedToOne() {
+        try (NametagHarness harness = new NametagHarness()) {
+            harness.mainScoreboard = mock(Scoreboard.class);
+            harness.capture = true;
+            Player steve = harness.join("Steve"), alex = harness.join("Alex");
+            doReturn("[Admin] ").when(harness.luckPerms).getPrefix(steve.getUniqueId());
+            harness.manager.refreshDecorations(steve);
+
+            harness.resetCounters();
+            doReturn(null).when(harness.luckPerms).getPrefix(steve.getUniqueId());
+            harness.manager.refreshDecorations(steve);
+            List<WrapperPlayServerTeams> released = teams(harness, alex);
+            assertEquals(1, released.size());
+            assertEquals(TeamMode.REMOVE, released.getFirst().getTeamMode());
+        }
+    }
 }

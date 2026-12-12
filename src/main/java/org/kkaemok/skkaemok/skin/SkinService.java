@@ -73,6 +73,8 @@ public final class SkinService {
     private boolean allowUnsignedUrl;
     private final SkinRequests requests = new SkinRequests();
     private final Map<UUID, Set<ProfileProperty>> originalTextures = new java.util.HashMap<>();
+    /** The texture Skkaemok last put on each player's own profile. */
+    private final Map<UUID, SkinData> appliedTextures = new java.util.HashMap<>();
     private volatile boolean closed;
 
     public SkinService(
@@ -311,14 +313,7 @@ public final class SkinService {
         skinManager.resetSkin(target);
         // Restore the captured login textures, without racing a new Mojang lookup
         // against a newer set/reset operation.
-        Set<ProfileProperty> original = originalTextures.remove(target.getUniqueId());
-        if (original != null && target.isOnline()) {
-            PlayerProfile profile = target.getPlayerProfile();
-            profile.removeProperty("textures");
-            original.forEach(profile::setProperty);
-            nametagManager.updateNativeProfile(target, profile);
-            return;
-        }
+        if (target.isOnline() && restoreOriginal(target)) return;
         nametagManager.updateForAllViewers(target);
     }
 
@@ -426,6 +421,7 @@ public final class SkinService {
                                 (key.target().equals(player) || player.equals(key.viewer()))
                                         && !offlineRequests.contains(key));
         originalTextures.remove(player);
+        appliedTextures.remove(player);
     }
 
     public void applyStoredSkin(Player player) {
@@ -436,13 +432,30 @@ public final class SkinService {
                 applySelfProfile(player, stored);
             return;
         }
+        restoreOriginal(player);
+    }
+
+    /**
+     * Puts the textures from before Skkaemok's first global skin back, unless another plugin
+     * replaced Skkaemok's skin since: its newer texture is then kept. True when restored.
+     */
+    private boolean restoreOriginal(Player player) {
         Set<ProfileProperty> original = originalTextures.remove(player.getUniqueId());
-        if (original != null) {
-            PlayerProfile profile = player.getPlayerProfile();
-            profile.removeProperty("textures");
-            original.forEach(profile::setProperty);
-            nametagManager.updateNativeProfile(player, profile);
-        }
+        SkinData ours = appliedTextures.remove(player.getUniqueId());
+        if (original == null) return false;
+        PlayerProfile profile = player.getPlayerProfile();
+        if (ours != null && !shows(profile, ours)) return false;
+        profile.removeProperty("textures");
+        original.forEach(profile::setProperty);
+        nametagManager.updateNativeProfile(player, profile);
+        return true;
+    }
+
+    private static boolean shows(PlayerProfile profile, SkinData skin) {
+        return profile.getProperties().stream()
+                .anyMatch(property -> property.getName().equals("textures")
+                        && Objects.equals(property.getValue(), skin.getValue())
+                        && Objects.equals(property.getSignature(), skin.getSignature()));
     }
 
     public void close() {
@@ -455,20 +468,8 @@ public final class SkinService {
             if (player == null) continue;
             try {
                 PlayerProfile profile = player.getPlayerProfile();
-                SkinData managed = skinManager.getRawSkin(player);
-                boolean stillManaged =
-                        managed != null
-                                && profile.getProperties().stream()
-                                        .anyMatch(
-                                                property ->
-                                                        property.getName().equals("textures")
-                                                                && Objects.equals(
-                                                                        property.getValue(),
-                                                                        managed.getValue())
-                                                                && Objects.equals(
-                                                                        property.getSignature(),
-                                                                        managed.getSignature()));
-                if (!stillManaged) continue;
+                SkinData managed = appliedTextures.get(entry.getKey());
+                if (managed == null || !shows(profile, managed)) continue;
                 profile.removeProperty("textures");
                 entry.getValue().forEach(profile::setProperty);
                 player.setPlayerProfile(profile);
@@ -481,6 +482,7 @@ public final class SkinService {
             }
         }
         originalTextures.clear();
+        appliedTextures.clear();
     }
 
     /**
@@ -596,15 +598,16 @@ public final class SkinService {
     private boolean applySelfProfile(Player target, SkinData skinData) {
         try {
             PlayerProfile profile = target.getPlayerProfile();
-            originalTextures.computeIfAbsent(
-                    target.getUniqueId(),
-                    ignored -> {
-                        Set<ProfileProperty> textures = new HashSet<>();
-                        for (ProfileProperty property : profile.getProperties()) {
-                            if (property.getName().equals("textures")) textures.add(property);
-                        }
-                        return Set.copyOf(textures);
-                    });
+            SkinData ours = appliedTextures.get(target.getUniqueId());
+            // The first skin keeps the login textures; when another plugin has replaced
+            // Skkaemok's skin since, its texture becomes the one a reset gives back.
+            if (!originalTextures.containsKey(target.getUniqueId()) || (ours != null && !shows(profile, ours))) {
+                Set<ProfileProperty> textures = new HashSet<>();
+                for (ProfileProperty property : profile.getProperties()) {
+                    if (property.getName().equals("textures")) textures.add(property);
+                }
+                originalTextures.put(target.getUniqueId(), Set.copyOf(textures));
+            }
             profile.removeProperty("textures");
             if (skinData.getSignature() == null || skinData.getSignature().isBlank()) {
                 profile.setProperty(new ProfileProperty("textures", skinData.getValue()));
@@ -614,6 +617,7 @@ public final class SkinService {
                                 "textures", skinData.getValue(), skinData.getSignature()));
             }
             nametagManager.updateNativeProfile(target, profile);
+            appliedTextures.put(target.getUniqueId(), skinData);
             return true;
         } catch (RuntimeException e) {
             plugin.getLogger()
@@ -735,7 +739,7 @@ public final class SkinService {
                             }
                             if (response.status == 200) {
                                 return CompletableFuture.completedFuture(
-                                        parseMineSkin(response.body, "mineskin:url:" + url));
+                                        parseMineSkin(response.body, "mineskin:url:" + sourceLabel(url)));
                             }
                             if (response.status == 202) {
                                 String jobId = readJobId(response.body);
@@ -770,7 +774,7 @@ public final class SkinService {
                                 return null;
                             }
                             if (response.status == 200) {
-                                return parseMineSkin(response.body, "mineskin:url:" + url);
+                                return parseMineSkin(response.body, "mineskin:url:" + sourceLabel(url));
                             }
                             if (response.status == 429) {
                                 warnRateLimit("MineSkin generate rate limited", response.body);
@@ -1107,7 +1111,7 @@ public final class SkinService {
 
         String json = gson.toJson(root);
         String value = Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
-        return new SkinData(value, null, "url:" + normalized, System.currentTimeMillis());
+        return new SkinData(value, null, "url:" + sourceLabel(normalized), System.currentTimeMillis());
     }
 
     private String normalizeName(String name) {
@@ -1119,6 +1123,15 @@ public final class SkinService {
             return null;
         }
         return trimmed;
+    }
+
+    /**
+     * The URL as recorded in a skin's source: without its query, which can hold tokens or
+     * signatures of a private or expiring link. The full URL is only sent to MineSkin.
+     */
+    static String sourceLabel(String normalizedUrl) {
+        int query = normalizedUrl.indexOf('?');
+        return query < 0 ? normalizedUrl : normalizedUrl.substring(0, query);
     }
 
     static String normalizeUrl(String url) {
@@ -1222,13 +1235,7 @@ public final class SkinService {
             if (!applySelfProfile(target, skin))
                 throw new IllegalStateException("Could not update the native skin profile");
         } else {
-            Set<ProfileProperty> original = originalTextures.remove(targetId);
-            if (original != null) {
-                PlayerProfile profile = target.getPlayerProfile();
-                profile.removeProperty("textures");
-                original.forEach(profile::setProperty);
-                nametagManager.updateNativeProfile(target, profile);
-            } else nametagManager.updateForAllViewers(target);
+            if (!restoreOriginal(target)) nametagManager.updateForAllViewers(target);
         }
     }
 

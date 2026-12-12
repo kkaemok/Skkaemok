@@ -118,6 +118,13 @@ public final class NametagManager {
         };
         packetApi.getEventManager().registerListener(scoreboardTeamListener);
         restartTeamPolling();
+        // TAB drops API names when it reloads or loads a player again; give them back.
+        tabCustomNameBridge.onTabLoad(
+                () -> Bukkit.getOnlinePlayers().forEach(this::refreshDecorations),
+                id -> {
+                    Player player = Bukkit.getPlayer(id);
+                    if (player != null) refreshDecorations(player);
+                });
     }
 
     public void reload() {
@@ -179,12 +186,7 @@ public final class NametagManager {
         ClientPlayerInfo.Pair pair = new ClientPlayerInfo.Pair(target.getUniqueId(), viewer.getUniqueId());
         boolean changed = hidden ? hiddenNametags.add(pair) : hiddenNametags.remove(pair);
         if (!changed || !target.isOnline() || !viewer.isOnline()) return;
-        boolean wasManaged = appliedTeams.containsKey(pair);
-        DisplayParts parts = buildParts(new TargetContext(target), viewer);
-        applyForViewer(target, viewer, parts);
-        if (!hidden && wasManaged && !appliedTeams.containsKey(pair)) {
-            rejoinSourceTeam(viewer, target, parts.sourceTeam());
-        }
+        applyForViewer(target, viewer, buildParts(new TargetContext(target), viewer));
     }
 
     public boolean isNametagHidden(Player target, Player viewer) {
@@ -295,7 +297,14 @@ public final class NametagManager {
         if (parts.manageTeam()) {
             updateTeamForViewer(viewer, target, parts.profileName(), parts.prefix(), parts.suffix(), parts.sourceTeam(), reapplyTeam);
         } else {
+            ClientPlayerInfo.Pair pair = new ClientPlayerInfo.Pair(target.getUniqueId(), viewer.getUniqueId());
+            TeamState previous = appliedTeams.get(pair);
             removeTeamForViewer(viewer, teamNames.get(target.getUniqueId()));
+            // The synthetic team held the real account entry, which left its real team on that
+            // client; put it back, as when the last decoration or a hidden nametag goes away.
+            if (previous != null && !appliedTeams.containsKey(pair) && previous.entry().equals(target.getName())) {
+                rejoinSourceTeam(viewer, target, parts.sourceTeam());
+            }
         }
 
         clientPlayerInfo.apply(target, viewer, parts.profileName(), parts.tabListName(), parts.skinData());
@@ -326,6 +335,7 @@ public final class NametagManager {
     }
 
     public void close() {
+        tabCustomNameBridge.close();
         clientPlayerInfo.close();
         packetApi.getEventManager().unregisterListener(scoreboardTeamListener);
         if (teamPollTask != null) {
@@ -471,6 +481,9 @@ public final class NametagManager {
         final DisplayDecoration decoration;
         final boolean manageDisplay;
         final boolean useTabCustomName;
+        /** TAB formats this player's tab-list name, so viewers without an override get TAB's. */
+        final boolean tabFormatsName;
+        final boolean managesTabListNames;
         final boolean hasGlobalTablistName;
         final String globalNickname;
         final String globalTablistName;
@@ -484,6 +497,8 @@ public final class NametagManager {
             decoration = resolveDecoration(target, teamInfo);
             manageDisplay = tabIntegration.shouldManageDisplay();
             useTabCustomName = tabIntegration.shouldUseTabCustomTabName();
+            tabFormatsName = useTabCustomName && tabCustomNameBridge.formatsTabList(target);
+            managesTabListNames = tabIntegration.managesTabListNames();
             hasGlobalTablistName = tablistNameManager.hasTablistName(target);
             globalNickname = nameManager.getRawNickname(target);
             globalTablistName = tablistNameManager.resolveTablistName(target, null);
@@ -545,7 +560,12 @@ public final class NametagManager {
 
         boolean globalTemplate = useTabCustomName && viewer == null;
         String tabTemplate = globalTemplate ? tabIntegration.getCustomNameFormat() : context.viewerTabTemplate;
-        Component tabList = context.tabList(tabTemplate, effectiveTablistName, !globalTemplate && !hasViewerTablistName);
+        // TAB expands %placeholders% in custom names. The admin's template may use them, but a
+        // name a player chose must not, so its percent signs become full-width ones for TAB.
+        String tabListName = globalTemplate && effectiveTablistName != null
+                ? effectiveTablistName.replace('%', '\uFF05')
+                : effectiveTablistName;
+        Component tabList = context.tabList(tabTemplate, tabListName, !globalTemplate && !hasViewerTablistName);
         boolean nametagHidden = viewer != null && hiddenNametags.contains(
                 new ClientPlayerInfo.Pair(target.getUniqueId(), viewer.getUniqueId()));
         boolean shouldManageTeam = !profileName.equals(target.getName()) || decoration.luckPerms() || nametagHidden;
@@ -555,11 +575,15 @@ public final class NametagManager {
         // PLAYER_INFO falls back to the profile name when displayName is null.
         // A nametag/profile rewrite must therefore carry the independently
         // resolved tablist component even when no tablist override is stored.
-        boolean shouldSendTabListName = TablistPresentation.requiresExplicitDisplayName(
+        // While TAB formats the tab list, it is the only writer of the shared name: viewers
+        // without their own tab-list override keep what TAB sends.
+        boolean tabOwnsViewerName = !context.managesTabListNames
+                || (viewer != null && context.tabFormatsName && !hasViewerTablistName);
+        boolean shouldSendTabListName = !tabOwnsViewerName && (TablistPresentation.requiresExplicitDisplayName(
                 profileName,
                 effectiveTablistName,
                 hasTablistName
-        ) || TablistPresentation.usesLuckPerms(tabTemplate, decoration.luckPerms());
+        ) || TablistPresentation.usesLuckPerms(tabTemplate, decoration.luckPerms()));
         String tabCustomName = useTabCustomName && shouldApplyTabCustomName
                 ? formatter.serializeAmpersand(tabList)
                 : null;

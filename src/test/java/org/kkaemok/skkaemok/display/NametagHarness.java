@@ -31,6 +31,7 @@ import org.kkaemok.skkaemok.storage.ViewerSkinStorage;
 import org.kkaemok.skkaemok.tablist.TablistNameManager;
 import org.mockito.MockedStatic;
 
+import java.util.Optional;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -63,6 +64,8 @@ final class NametagHarness implements AutoCloseable {
     TablistNameManager tabs;
     SkinManager skins;
     LuckPermsHook luckPerms;
+    final TabCustomNameBridge tabBridge = mock(TabCustomNameBridge.class);
+    final PluginManager pluginManager = mock(PluginManager.class, withSettings().stubOnly());
     final BukkitScheduler scheduler = mock(BukkitScheduler.class, withSettings().stubOnly());
     final AtomicBoolean primaryThread = new AtomicBoolean(true);
     final List<Runnable> scheduled = new ArrayList<>();
@@ -96,7 +99,7 @@ final class NametagHarness implements AutoCloseable {
         ViewerNameStorage viewerStorage = mock(ViewerNameStorage.class);
         Map<NameChannel, Map<UUID, Map<UUID, String>>> empty = new EnumMap<>(NameChannel.class);
         for (NameChannel channel : NameChannel.values()) empty.put(channel, new HashMap<>());
-        when(viewerStorage.load()).thenReturn(empty);
+        when(viewerStorage.load()).thenReturn(Optional.of(empty));
         viewerNames = new ViewerNameManager(viewerStorage);
         names = new NameManager(mock(NameStorage.class, withSettings().stubOnly()), viewerNames);
         tabs = new TablistNameManager(mock(TablistNameStorage.class), viewerNames);
@@ -104,7 +107,7 @@ final class NametagHarness implements AutoCloseable {
 
         bukkit.when(Bukkit::isPrimaryThread).thenAnswer(call -> primaryThread.get());
         bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
-        bukkit.when(Bukkit::getPluginManager).thenReturn(mock(PluginManager.class, withSettings().stubOnly()));
+        bukkit.when(Bukkit::getPluginManager).thenReturn(pluginManager);
         bukkit.when(Bukkit::getOnlinePlayers).thenAnswer(call -> List.copyOf(online));
         bukkit.when(() -> Bukkit.getPlayer(any(UUID.class)))
                 .thenAnswer(call -> byId.get(call.getArgument(0, UUID.class)));
@@ -119,12 +122,12 @@ final class NametagHarness implements AutoCloseable {
         when(scheduler.runTaskTimer(eq(plugin), any(Runnable.class), anyLong(), anyLong()))
                 .thenReturn(mock(BukkitTask.class));
 
-        // LuckPerms is absent from the test runtime, so the real hook stays disabled.
-        luckPerms = new LuckPermsHook(plugin);
+        // No prefix or suffix unless a test stubs one.
+        luckPerms = mock(LuckPermsHook.class);
         PacketEvents.setAPI(countingApi());
         try {
             return new NametagManager(plugin, new TabIntegration(plugin), luckPerms,
-                    mock(TabCustomNameBridge.class), names, skins, tabs,
+                    tabBridge, names, skins, tabs,
                     new VanillaTeamService(() -> mainScoreboard));
         } finally {
             PacketEvents.setAPI(previousApi);
