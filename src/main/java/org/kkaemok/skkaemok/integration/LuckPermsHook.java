@@ -5,9 +5,12 @@ import net.luckperms.api.LuckPermsProvider;
 import net.luckperms.api.cacheddata.CachedMetaData;
 import net.luckperms.api.event.context.ContextUpdateEvent;
 import net.luckperms.api.event.EventSubscription;
+import net.luckperms.api.event.node.NodeMutateEvent;
 import net.luckperms.api.event.user.UserDataRecalculateEvent;
 import net.luckperms.api.model.group.Group;
 import net.luckperms.api.model.user.User;
+import net.luckperms.api.node.Node;
+import net.luckperms.api.node.NodeType;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -16,15 +19,18 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
  * Reads LuckPerms prefixes and suffixes for the player's current contexts, and reports players
- * whose metadata may have changed: after a recalculation, a context update or a world change,
- * which LuckPerms does not always report. Reports for one player within a tick are merged.
+ * whose metadata may have changed: after a recalculation, a context update, a change to a
+ * group's prefixes, suffixes, meta, parents or weight, or a world change, which LuckPerms does
+ * not always report. Reports for one player within a tick are merged.
  */
 public final class LuckPermsHook {
     private final JavaPlugin plugin;
@@ -32,7 +38,9 @@ public final class LuckPermsHook {
     private boolean enabled;
     private EventSubscription<UserDataRecalculateEvent> subscription;
     private EventSubscription<ContextUpdateEvent> contextSubscription;
+    private EventSubscription<NodeMutateEvent> groupSubscription;
     private final Set<UUID> pending = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean everyonePending = new AtomicBoolean();
     private Consumer<UUID> onUpdate;
 
     public LuckPermsHook(JavaPlugin plugin) {
@@ -159,6 +167,56 @@ public final class LuckPermsHook {
                 event -> changed(event.getUser().getUniqueId()));
         contextSubscription = api.getEventBus().subscribe(plugin, ContextUpdateEvent.class,
                 event -> event.getSubject(Player.class).ifPresent(player -> changed(player.getUniqueId())));
+        // Editing a group, such as /lp group default meta removeprefix, invalidates its members'
+        // data, but they are recalculated, and reported, only when something next reads it.
+        groupSubscription = api.getEventBus().subscribe(plugin, NodeMutateEvent.class, event -> {
+            if (event.isGroup() && changesDisplay(event.getDataBefore(), event.getDataAfter())) everyoneChanged();
+        });
+    }
+
+    /** Whether nodes that decide a prefix or suffix were added or removed. */
+    static boolean changesDisplay(Set<Node> before, Set<Node> after) {
+        return GroupEdits.changesDisplay(before, after);
+    }
+
+    /**
+     * Holds the LuckPerms node types. A static field of this class would load them as soon as
+     * the hook is created, which fails when LuckPerms is not installed.
+     */
+    private static final class GroupEdits {
+        private static final Set<NodeType<?>> DISPLAY_NODES =
+                Set.of(NodeType.PREFIX, NodeType.SUFFIX, NodeType.META, NodeType.INHERITANCE, NodeType.WEIGHT);
+
+        static boolean changesDisplay(Set<Node> before, Set<Node> after) {
+            Set<Node> changed = new HashSet<>(before);
+            changed.addAll(after);
+            Set<Node> unchanged = new HashSet<>(before);
+            unchanged.retainAll(after);
+            changed.removeAll(unchanged);
+            for (Node node : changed) if (DISPLAY_NODES.contains(node.getType())) return true;
+            return false;
+        }
+    }
+
+    /**
+     * Reports every online player once on the next tick. Members are not known before then.
+     * LuckPerms clears its members' cached data only after the group is saved, which with a
+     * remote database can be later, so each player's cached data is cleared here first and
+     * read again from the edited group.
+     */
+    private void everyoneChanged() {
+        Consumer<UUID> listener = onUpdate;
+        if (listener == null || !plugin.isEnabled() || !everyonePending.compareAndSet(false, true)) return;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            everyonePending.set(false);
+            LuckPerms api = luckPerms;
+            if (!enabled || api == null) return;
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                User user = api.getUserManager().getUser(player.getUniqueId());
+                if (user != null) user.getCachedData().invalidate();
+                listener.accept(player.getUniqueId());
+            }
+        });
     }
 
     /**
@@ -195,6 +253,10 @@ public final class LuckPermsHook {
         if (contextSubscription != null) {
             contextSubscription.close();
             contextSubscription = null;
+        }
+        if (groupSubscription != null) {
+            groupSubscription.close();
+            groupSubscription = null;
         }
     }
 

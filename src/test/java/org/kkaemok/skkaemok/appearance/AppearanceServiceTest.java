@@ -678,4 +678,17 @@ class AppearanceServiceTest {
         assertTrue(service.setNickname(new AppearanceScope(ids.getFirst(), null), "Single", null).success());
         verify(renderer, times(1)).updateForAllViewers(players.getFirst());
     }
+
+    @Test
+    void inspectShowsASkinUrlWithoutItsQuery() {
+        online(target);
+        org.bukkit.OfflinePlayer account = mock(org.bukkit.OfflinePlayer.class);
+        when(account.getName()).thenReturn("Steve");
+        bukkit.when(() -> Bukkit.getOfflinePlayer(target)).thenReturn(account);
+        skins.store(target, null, new SkinData("tex", "sig",
+                "mineskin:url:https://cdn.example.invalid/a.png?token=SECRET", 1L));
+        List<String> lines = service.inspect(global);
+        assertTrue(lines.stream().anyMatch(line -> line.contains("https://cdn.example.invalid/a.png")), lines.toString());
+        assertTrue(lines.stream().noneMatch(line -> line.contains("SECRET")), lines.toString());
+    }
 }

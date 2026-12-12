@@ -80,13 +80,15 @@ Skkaemok resolves the target separately for every online viewer. The profile fra
 
 - **TAB formats the tab list:** Skkaemok passes global tablist values to TAB's custom-name API and sends no tab-list name of its own. A viewer-specific tablist value goes to that viewer only, as a PLAYER_INFO packet, because TAB stores one global value per player. Resetting the viewer value gives the name back to TAB.
 - **TAB reloads, or a player is reloaded in TAB:** TAB forgets the custom names, so Skkaemok sets them again.
+- **TAB does not take a name:** when TAB throws, returns false or has not loaded the player yet, Skkaemok sends that player's shared name to viewers itself and logs one warning. Other players stay with TAB. When TAB loads the player or takes the name later, the name goes back to TAB.
 - **TAB is installed with tab-list name formatting turned off:** Skkaemok logs one warning and writes the names itself.
 - **Releasing a name:** a reset, `tab.integration: false` or disabling Skkaemok clears only a custom name Skkaemok set. If another plugin changed it since, that plugin's name stays.
 - **`tab.manage-names: false`:** Skkaemok writes no tab-list names at all. Use it when another plugin owns the tab list, such as TAB on a Velocity or BungeeCord proxy, which a backend server cannot detect. Viewer-specific tablist values then have no effect.
+- **Switching `tab.manage-names` at runtime:** after `/skkaemok reload`, Skkaemok releases or sets TAB's custom names first, then updates each viewer. A viewer whose name Skkaemok gives back gets the value TAB or the server sent last. That value is read on the viewer's connection, after the packets already queued for it, so TAB's fresh name is never replaced by an older one.
 
 TAB configurations that keep replacing PLAYER_INFO or scoreboard-team packets can still override Skkaemok. The delayed reapply (`tab.reapply`) handles normal late updates.
 
-**LuckPerms.** Prefixes and suffixes are read again when LuckPerms recalculates a player, when the player's contexts change and when the player changes world. Updates for one player within a tick are combined.
+**LuckPerms.** Prefixes and suffixes are read again when LuckPerms recalculates a player, when the player's contexts change, when the player changes world and when a group's prefixes, suffixes, meta, parents or weight change. A group change updates every online player once on the next tick, and clears their cached LuckPerms data first: LuckPerms clears it only after saving the group, which with a remote database can be later. Updates for one player within a tick are combined.
 
 Per-viewer chat names are applied to outgoing fields that expose the sender or its decorated display name. Signed and unsigned message bodies are never changed, so chat plugins that bake a name into the message body keep their own rendering.
 
@@ -97,6 +99,8 @@ A global chat name is also set as the player's Bukkit display name. Without a ch
 Hiding sends the viewer its own copy of the target's team with NAME_TAG_VISIBILITY set to `never`. The copy mirrors the real team's prefix, suffix, color and other options. The real scoreboard team is never changed, and other viewers are unaffected.
 
 This state is session-only. It is kept in memory, not saved to disk, and ends when either player leaves, the plugin is disabled or the server restarts. Showing the nametag again removes the copy when nothing else needs it. It also puts the target back into its real team on the viewer's client, if the viewer uses the main scoreboard.
+
+**Other plugins' teams.** A client keeps each entry in one team, so a team packet from another plugin that adds the player, such as TAB's after `/tab reload`, moves the player out of the copy and shows the nametag again. Skkaemok watches outgoing team packets for this. When one moves an entry that Skkaemok's copy holds for that viewer, Skkaemok adds the entry back on the next tick, for that viewer only. Skkaemok's own team packets skip this check, so it never answers itself, and a plugin that does not re-add the player triggers nothing. This applies to every copy, so LuckPerms decorations and nicknames keep their team too.
 
 ## Vanilla scoreboard teams
 
@@ -114,7 +118,7 @@ Team options that compare client team membership still depend on the client's te
 Paper's `DEATH_MESSAGE_VISIBILITY` is part of the mirrored snapshot, but the clientbound team packet has no field for it. The real server team still decides who receives death messages.
 
 **Keeping the copies in sync:**
-- **Team packets:** outgoing team packets from vanilla `/team` and the Bukkit scoreboard API trigger one debounced comparison on the main thread.
+- **Team packets:** outgoing team packets from vanilla `/team` and the Bukkit scoreboard API trigger one debounced comparison on the main thread. If such a packet moves the player into another team on a client, the copy takes the player back on the next tick.
 - **Fallback check:** a snapshot comparison of active players catches changes hidden by other scoreboard plugins. It runs every 20 ticks by default (`vanilla-team-sync.fallback-interval-ticks`), does no disk I/O, and sends nothing when the team state is unchanged.
 
 ## Nametag and tablist templates
@@ -152,7 +156,13 @@ TAB expands `%placeholders%` in custom names. The `tab.custom-name-format` templ
 
 Files are loaded into in-memory indexes. Packet handling and expressions never read from disk. Offline edits use player UUIDs and take effect when the player joins.
 
-**A file that fails to load is never overwritten.** If a file can't be read or parsed, Skkaemok logs an error, keeps the values it loaded before (none, at startup) and refuses to write that file. Changes that would be saved to it fail with a reason. Fix or restore the file, then run `/skkaemok reload`. The other files keep working. An entry with an invalid UUID or value is skipped with a warning, and the rest of the file still loads.
+**A file that fails to load is never overwritten.** If a file can't be read or parsed, Skkaemok logs an error, keeps the values it loaded before (none, at startup) and refuses to write that file. Changes that would be saved to it fail with a reason. Fix or restore the file, then run `/skkaemok reload`. The other files keep working.
+
+- **Empty files:** a file that is empty, holds only whitespace or holds `null` is a failed load too, because it usually means the file was cut short. An empty store is written as `{}`, and a missing file loads as empty.
+- **Skipped entries:** an entry with an invalid UUID or value is skipped with a warning, and the rest of the file still loads. Before that, the file is copied to `<name>.skipped-<date>-<time>.bak`, so the next save does not lose the entry for good.
+- **Reload result:** `/skkaemok reload` lists the files that did not load, or reports plain success.
+
+**Skin sources.** A skin loaded from a URL records its source as `mineskin:url:` or `url:` followed by the URL without its query, user info or fragment. Failure events, warnings, `/skkaemok inspect`, presets and viewer skins use the same form, and sources saved by earlier versions are cleaned when they load. The whole URL is sent only to MineSkin.
 
 Each server writes its own files. Never point two servers at one writable plugin folder: each holds its own copy in memory, and the server that saves last replaces the other's changes. See [[Known Limitations]] for networks.
 

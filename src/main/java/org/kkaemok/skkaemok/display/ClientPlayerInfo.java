@@ -5,6 +5,7 @@ import com.destroystokyo.paper.profile.ProfileProperty;
 import com.github.retrooper.packetevents.PacketEventsAPI;
 import com.github.retrooper.packetevents.event.*;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
+import com.github.retrooper.packetevents.netty.channel.ChannelHelper;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.protocol.player.TextureProperty;
@@ -26,6 +27,14 @@ final class ClientPlayerInfo implements AutoCloseable {
     @FunctionalInterface
     interface DisplaySender {
         void send(Player target, Player viewer, Component display);
+    }
+    /**
+     * Runs a task after every packet already queued for the viewer has gone through the
+     * pipeline, as the viewer's channel event loop does.
+     */
+    @FunctionalInterface
+    interface ViewerQueue {
+        void run(Player viewer, Runnable task);
     }
     record Pair(UUID target, UUID viewer) { }
     record Texture(String value, String signature) { }
@@ -65,9 +74,12 @@ final class ClientPlayerInfo implements AutoCloseable {
     private final Map<Pair, Appearance> desired = new ConcurrentHashMap<>();
     private final Map<Pair, Appearance> applied = new ConcurrentHashMap<>();
     private final Map<Pair, PlayerInfo> observed = new ConcurrentHashMap<>();
+    /** Pairs whose tab-list name the viewer was sent by someone else, even if it was none. */
+    private final Set<Pair> displaySeen = ConcurrentHashMap.newKeySet();
     private final Set<Pair> failed = ConcurrentHashMap.newKeySet();
     private final PacketListenerAbstract listener;
     private final DisplaySender displaySender;
+    private volatile ViewerQueue viewerQueue = this::afterQueuedPackets;
     private volatile boolean closed;
 
     ClientPlayerInfo(JavaPlugin plugin, PacketEventsAPI<?> api) { this(plugin, api, null); }
@@ -126,60 +138,138 @@ final class ClientPlayerInfo implements AutoCloseable {
             finally { viewer.showPlayer(plugin, target); }
             return;
         }
-        // Reuse observed chat/order/hat fields; partial updates never erase them.
-        PlayerInfo previous = observed.get(pair);
-        PlayerInfo data = previous == null ? new PlayerInfo(target.getUniqueId()) : copy(previous);
-        data.setGameProfile(profile(nativeProfile(target), next));
-        data.setListed(viewer.isListed(target));
-        data.setLatency(target.getPing());
-        data.setGameMode(GameMode.valueOf(target.getGameMode().name()));
-        data.setDisplayName(next.display() == null ? currentDisplay(target, previous) : next.display());
-        if (previous == null) data.setShowHat(true);
+        UserProfile profile = profile(nativeProfile(target), next);
+        boolean listed = viewer.isListed(target);
+        int latency = target.getPing();
+        GameMode gameMode = GameMode.valueOf(target.getGameMode().name());
+        Component fallbackDisplay = serverListName(target);
         boolean tracked = !target.equals(viewer) && target.getTrackedBy().contains(viewer);
         TrackedEntityRefresh.Pairing pairing = tracked ? TrackedEntityRefresh.prepare(target, viewer) : null;
         if (pairing != null) pairing.remove();
-        api.getPlayerManager().sendPacketSilently(viewer, new WrapperPlayServerPlayerInfoRemove(target.getUniqueId()));
-        EnumSet<Action> actions = EnumSet.of(Action.ADD_PLAYER, Action.INITIALIZE_CHAT, Action.UPDATE_GAME_MODE,
-                Action.UPDATE_LATENCY, Action.UPDATE_LISTED, Action.UPDATE_DISPLAY_NAME);
-        ServerVersion version = api.getServerManager().getVersion();
-        if (version.isNewerThanOrEquals(ServerVersion.V_1_21_2)) actions.add(Action.UPDATE_LIST_ORDER);
-        if (version.isNewerThanOrEquals(ServerVersion.V_1_21_4)) actions.add(Action.UPDATE_HAT);
-        api.getPlayerManager().sendPacketSilently(viewer, new WrapperPlayServerPlayerInfoUpdate(actions, data));
+        // The entry is rebuilt from what the viewer was last sent, read once packets queued before
+        // it (TAB's, say) have been seen, and sent between the entity's removal and its return.
+        afterQueued(viewer, pair, () -> {
+            // Reuse observed chat/order/hat fields; partial updates never erase them.
+            PlayerInfo previous = observed.get(pair);
+            PlayerInfo data = previous == null ? new PlayerInfo(target.getUniqueId()) : copy(previous);
+            data.setGameProfile(profile);
+            data.setListed(listed);
+            data.setLatency(latency);
+            data.setGameMode(gameMode);
+            data.setDisplayName(next.display() == null ? currentDisplay(pair, previous, fallbackDisplay) : next.display());
+            if (previous == null) data.setShowHat(true);
+            api.getPlayerManager().sendPacketSilently(viewer, new WrapperPlayServerPlayerInfoRemove(target.getUniqueId()));
+            EnumSet<Action> actions = EnumSet.of(Action.ADD_PLAYER, Action.INITIALIZE_CHAT, Action.UPDATE_GAME_MODE,
+                    Action.UPDATE_LATENCY, Action.UPDATE_LISTED, Action.UPDATE_DISPLAY_NAME);
+            ServerVersion version = api.getServerManager().getVersion();
+            if (version.isNewerThanOrEquals(ServerVersion.V_1_21_2)) actions.add(Action.UPDATE_LIST_ORDER);
+            if (version.isNewerThanOrEquals(ServerVersion.V_1_21_4)) actions.add(Action.UPDATE_HAT);
+            api.getPlayerManager().sendPacketSilently(viewer, new WrapperPlayServerPlayerInfoUpdate(actions, data));
+        });
         if (pairing != null) pairing.add();
     }
 
     private void sendDisplay(Player target, Player viewer, Component display) {
-        PlayerInfo data = new PlayerInfo(target.getUniqueId());
-        data.setDisplayName(display == null
-                ? currentDisplay(target, observed.get(new Pair(target.getUniqueId(), viewer.getUniqueId())))
-                : display);
+        Pair pair = new Pair(target.getUniqueId(), viewer.getUniqueId());
+        if (display != null) {
+            sendDisplayPacket(viewer, target.getUniqueId(), display);
+            return;
+        }
+        // Giving the name back: restore the value the server or TAB sent last. TAB writes its fresh
+        // value on this thread just before (when its custom name is reset), and that packet is still
+        // queued, so the value is read only once that packet has been seen.
+        Component fallback = serverListName(target);
+        afterQueued(viewer, pair, () -> sendDisplayPacket(viewer, pair.target(), currentDisplay(pair, observed.get(pair), fallback)));
+    }
+
+    private void sendDisplayPacket(Player viewer, UUID target, Component display) {
+        PlayerInfo data = new PlayerInfo(target);
+        data.setDisplayName(display);
         api.getPlayerManager().sendPacketSilently(viewer, new WrapperPlayServerPlayerInfoUpdate(Action.UPDATE_DISPLAY_NAME, data));
     }
 
     /**
-     * The tab-list name the server or another plugin, such as TAB, last sent this viewer, so
-     * dropping an override restores their value; the player-list name when none was seen.
+     * Runs a send that depends on what the viewer was last sent. Packets written from the server
+     * thread wait in the viewer's channel queue, and the listener records them only when they go
+     * out, so the read waits for them too. Sends stay in the order they were made.
      */
-    private static Component currentDisplay(Player target, PlayerInfo observed) {
-        Component sent = observed == null ? null : observed.getDisplayName();
-        return sent != null ? sent : target.playerListName();
+    private void afterQueued(Player viewer, Pair pair, Runnable send) {
+        viewerQueue.run(viewer, () -> {
+            if (closed) return;
+            try {
+                send.run();
+            } catch (RuntimeException ex) {
+                failed.add(pair);
+                plugin.getLogger().log(Level.SEVERE, "Failed to update client player info", ex);
+            }
+        });
     }
 
-    private synchronized void rewrite(PacketSendEvent event) {
+    private void afterQueuedPackets(Player viewer, Runnable task) {
+        Object channel = api.getPlayerManager().getChannel(viewer);
+        if (channel == null) task.run();
+        else ChannelHelper.runInEventLoop(channel, task);
+    }
+
+    /** Tests stand in for the channel event loop. */
+    void viewerQueue(ViewerQueue queue) {
+        viewerQueue = queue == null ? this::afterQueuedPackets : queue;
+    }
+
+    /**
+     * The tab-list name the server or another plugin, such as TAB, last sent this viewer, so
+     * dropping an override restores their value, including none; when nothing was seen, the
+     * server's own. No name lets the client show the player's name with their team's prefix
+     * and suffix, which a plain name in its place would hide.
+     */
+    private Component currentDisplay(Pair pair, PlayerInfo observed, Component serverListName) {
+        return observed != null && displaySeen.contains(pair) ? observed.getDisplayName() : serverListName;
+    }
+
+    /** The custom player-list name, or null: Paper gives the plain name when none is set. */
+    static Component serverListName(Player target) {
+        Component name = target.playerListName();
+        return name == null || name.equals(Component.text(target.getName())) ? null : name;
+    }
+
+    private void rewrite(PacketSendEvent event) {
         if (closed || event.getUser() == null) return;
         UUID viewer = event.getUser().getUUID();
         if (event.getPacketType() == PacketType.Play.Server.PLAYER_INFO_REMOVE) {
-            for (UUID target : new WrapperPlayServerPlayerInfoRemove(event).getProfileIds()) observed.remove(new Pair(target, viewer));
+            observeRemove(viewer, new WrapperPlayServerPlayerInfoRemove(event).getProfileIds());
             return;
         }
         WrapperPlayServerPlayerInfoUpdate packet = new WrapperPlayServerPlayerInfoUpdate(event);
-        EnumSet<Action> actions = packet.getActions();
+        Rewritten rewritten = observe(viewer, packet.getActions(), packet.getEntries());
+        if (rewritten == null) return;
+        packet.setActions(rewritten.actions());
+        packet.setEntries(rewritten.entries());
+        event.markForReEncode(true);
+    }
+
+    record Rewritten(EnumSet<Action> actions, List<PlayerInfo> entries) { }
+
+    synchronized void observeRemove(UUID viewer, Collection<UUID> targets) {
+        if (closed) return;
+        for (UUID target : targets) {
+            observed.remove(new Pair(target, viewer));
+            displaySeen.remove(new Pair(target, viewer));
+        }
+    }
+
+    /**
+     * Records what another sender gave this viewer and applies the viewer's overrides to it.
+     * Returns the entries to send instead, or null when the packet goes out unchanged.
+     */
+    synchronized Rewritten observe(UUID viewer, EnumSet<Action> actions, List<PlayerInfo> entries) {
+        if (closed) return null;
         List<PlayerInfo> rewritten = new ArrayList<>();
         boolean changed = false;
         boolean displayAction = false;
-        for (PlayerInfo data : packet.getEntries()) {
+        for (PlayerInfo data : entries) {
             Pair pair = new Pair(data.getProfileId(), viewer);
             observed.put(pair, merge(observed.get(pair), data, actions));
+            if (actions.contains(Action.ADD_PLAYER) || actions.contains(Action.UPDATE_DISPLAY_NAME)) displaySeen.add(pair);
             Appearance state = desired.get(pair);
             if (state == null || (!actions.contains(Action.ADD_PLAYER) && !actions.contains(Action.UPDATE_DISPLAY_NAME))) {
                 rewritten.add(data);
@@ -194,15 +284,12 @@ final class ClientPlayerInfo implements AutoCloseable {
             rewritten.add(next);
             changed = true;
         }
-        if (changed) {
-            if (displayAction && !actions.contains(Action.UPDATE_DISPLAY_NAME)) {
-                actions = EnumSet.copyOf(actions);
-                actions.add(Action.UPDATE_DISPLAY_NAME);
-                packet.setActions(actions);
-            }
-            packet.setEntries(rewritten);
-            event.markForReEncode(true);
+        if (!changed) return null;
+        if (displayAction && !actions.contains(Action.UPDATE_DISPLAY_NAME)) {
+            actions = EnumSet.copyOf(actions);
+            actions.add(Action.UPDATE_DISPLAY_NAME);
         }
+        return new Rewritten(actions, rewritten);
     }
 
     static PlayerInfo copy(PlayerInfo entry) {
@@ -272,11 +359,12 @@ final class ClientPlayerInfo implements AutoCloseable {
         desired.keySet().removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
         applied.keySet().removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
         observed.keySet().removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
+        displaySeen.removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
         failed.removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
     }
 
     @Override public void close() {
-        synchronized (this) { closed = true; desired.clear(); applied.clear(); observed.clear(); failed.clear(); }
+        synchronized (this) { closed = true; desired.clear(); applied.clear(); observed.clear(); displaySeen.clear(); failed.clear(); }
         api.getEventManager().unregisterListener(listener);
     }
 }

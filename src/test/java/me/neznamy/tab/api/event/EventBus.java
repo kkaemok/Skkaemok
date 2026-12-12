@@ -1,23 +1,12 @@
 package me.neznamy.tab.api.event;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+/** TAB 6's event bus interface: separate overloads for annotated listeners and typed handlers. */
+public interface EventBus {
+    void register(Object listener);
 
-public final class EventBus {
-    public final List<Map.Entry<Class<?>, EventHandler<?>>> handlers = new ArrayList<>();
+    <E extends TabEvent> void register(Class<E> type, EventHandler<E> handler);
 
-    public <E> void register(Class<E> type, EventHandler<E> handler) {
-        handlers.add(Map.entry(type, handler));
-    }
+    void unregister(Object listener);
 
-    public void unregister(Object handler) {
-        handlers.removeIf(entry -> entry.getValue() == handler);
-    }
-
-    @SuppressWarnings("unchecked")
-    public void fire(Object event) {
-        for (var entry : List.copyOf(handlers))
-            if (entry.getKey().isInstance(event)) ((EventHandler<Object>) entry.getValue()).handle(event);
-    }
+    <E extends TabEvent> void unregister(EventHandler<E> handler);
 }

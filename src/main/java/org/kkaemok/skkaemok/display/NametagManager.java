@@ -26,6 +26,8 @@ import org.kkaemok.skkaemok.tablist.TablistNameManager;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -71,6 +73,11 @@ public final class NametagManager {
     private final NicknameNametag nicknameNametags = new NicknameNametag();
     private record TeamState(String entry, Component prefix, Component suffix, VanillaTeamService.TeamInfo source) { }
     private final ConcurrentHashMap<ClientPlayerInfo.Pair, TeamState> appliedTeams = new ConcurrentHashMap<>();
+    /** Per viewer, the entries Skkaemok's synthetic teams hold on that client, and their targets. */
+    private final ConcurrentHashMap<UUID, ConcurrentHashMap<String, UUID>> clientEntries = new ConcurrentHashMap<>();
+    /** Pairs whose entry another sender moved into its own team on the viewer's client. */
+    private final Set<ClientPlayerInfo.Pair> displacedEntries = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean reassertScheduled = new AtomicBoolean();
     /** Session-only: target/viewer pairs whose nametag the viewer does not see. */
     private final Set<ClientPlayerInfo.Pair> hiddenNametags = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<UUID, ActiveDisplay> activeDisplays;
@@ -113,7 +120,13 @@ public final class NametagManager {
         this.clientPlayerInfo = new ClientPlayerInfo(plugin, packetApi);
         this.scoreboardTeamListener = new PacketListenerAbstract(PacketListenerPriority.MONITOR) {
             @Override public void onPacketSend(PacketSendEvent event) {
-                if (!event.isCancelled() && event.getPacketType() == PacketType.Play.Server.TEAMS) scheduleVanillaTeamRefresh();
+                if (event.isCancelled() || event.getPacketType() != PacketType.Play.Server.TEAMS) return;
+                scheduleVanillaTeamRefresh();
+                UUID viewer = event.getUser() == null ? null : event.getUser().getUUID();
+                Map<String, UUID> entries = viewer == null ? null : clientEntries.get(viewer);
+                if (entries == null || entries.isEmpty()) return;
+                WrapperPlayServerTeams packet = new WrapperPlayServerTeams(event);
+                observeTeamPacket(viewer, packet.getTeamName(), packet.getTeamMode(), packet.getPlayers());
             }
         };
         packetApi.getEventManager().registerListener(scoreboardTeamListener);
@@ -277,7 +290,7 @@ public final class NametagManager {
         TargetContext context = new TargetContext(target);
         DisplayParts globalParts = buildParts(context, null);
         rememberActiveDisplay(target, globalParts);
-        applyTabCustomName(target, globalParts);
+        context.readTabOwnership(applyTabCustomName(target, globalParts));
 
         for (Player viewer : Bukkit.getOnlinePlayers()) {
             applyForViewer(target, viewer, buildParts(context, viewer));
@@ -326,6 +339,9 @@ public final class NametagManager {
         clientPlayerInfo.remove(id);
         nicknameNametags.remove(id);
         appliedTeams.keySet().removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
+        clientEntries.remove(id);
+        clientEntries.values().forEach(entries -> entries.values().removeIf(id::equals));
+        displacedEntries.removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
         hiddenNametags.removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
         removeTeam(player);
         viewerTeams.remove(player.getUniqueId());
@@ -351,6 +367,8 @@ public final class NametagManager {
         activeDisplays.clear();
         mirroredTeamState.clear();
         appliedTeams.clear();
+        clientEntries.clear();
+        displacedEntries.clear();
         hiddenNametags.clear();
         nicknameNametags.clear();
         teamRefreshScheduled.set(false);
@@ -390,7 +408,7 @@ public final class NametagManager {
             TargetContext context = new TargetContext(target);
             DisplayParts globalParts = buildParts(context, null);
             mirroredTeamState.put(playerId, globalParts.sourceTeam());
-            applyTabCustomName(target, globalParts);
+            context.readTabOwnership(applyTabCustomName(target, globalParts));
 
             for (Player viewer : Bukkit.getOnlinePlayers()) {
                 DisplayParts parts = buildParts(context, viewer);
@@ -444,6 +462,62 @@ public final class NametagManager {
         });
     }
 
+    /**
+     * A team packet Skkaemok did not send, such as TAB's after /tab reload, moves its entries
+     * out of any other team on that client, Skkaemok's synthetic team included, which would
+     * show a hidden nametag or drop a decoration. Such entries are put back on the next tick.
+     * Skkaemok's own team packets skip this listener, so putting an entry back never triggers
+     * another round.
+     */
+    void observeTeamPacket(UUID viewer, String teamName, TeamMode mode, Collection<String> players) {
+        if (mode != TeamMode.CREATE && mode != TeamMode.ADD_ENTITIES) return;
+        Map<String, UUID> entries = clientEntries.get(viewer);
+        if (entries == null || players == null) return;
+        boolean displaced = false;
+        for (String player : players) {
+            UUID target = entries.get(player);
+            if (target == null || teamName.equals(teamNames.get(target))) continue;
+            displaced |= displacedEntries.add(new ClientPlayerInfo.Pair(target, viewer));
+        }
+        if (displaced && plugin.isEnabled() && reassertScheduled.compareAndSet(false, true)) {
+            Bukkit.getScheduler().runTask(plugin, this::reassertDisplacedEntries);
+        }
+    }
+
+    private void reassertDisplacedEntries() {
+        reassertScheduled.set(false);
+        List<ClientPlayerInfo.Pair> pairs = List.copyOf(displacedEntries);
+        displacedEntries.removeAll(pairs);
+        for (ClientPlayerInfo.Pair pair : pairs) {
+            Player viewer = Bukkit.getPlayer(pair.viewer());
+            TeamState state = appliedTeams.get(pair);
+            String teamName = teamNames.get(pair.target());
+            Set<String> teams = viewerTeams.get(pair.viewer());
+            if (viewer == null || !viewer.isOnline() || state == null || teamName == null
+                    || teams == null || !teams.contains(teamName)) continue;
+            try {
+                packetApi.getPlayerManager().sendPacketSilently(viewer,
+                        createTeamPacket(teamName, 3, null, Collections.singletonList(state.entry())));
+            } catch (Exception ex) {
+                plugin.getLogger().log(Level.SEVERE, "Failed to restore nametag team membership", ex);
+            }
+        }
+    }
+
+    private void rememberTeam(ClientPlayerInfo.Pair pair, TeamState state) {
+        TeamState previous = appliedTeams.put(pair, state);
+        ConcurrentHashMap<String, UUID> entries = clientEntries.computeIfAbsent(pair.viewer(), ignored -> new ConcurrentHashMap<>());
+        if (previous != null && !previous.entry().equals(state.entry())) entries.remove(previous.entry(), pair.target());
+        entries.put(state.entry(), pair.target());
+    }
+
+    private void forgetTeam(ClientPlayerInfo.Pair pair) {
+        TeamState previous = appliedTeams.remove(pair);
+        if (previous == null) return;
+        ConcurrentHashMap<String, UUID> entries = clientEntries.get(pair.viewer());
+        if (entries != null) entries.remove(previous.entry(), pair.target());
+    }
+
     private void restartTeamPolling() {
         if (teamPollTask != null) {
             teamPollTask.cancel();
@@ -462,12 +536,16 @@ public final class NametagManager {
         );
     }
 
-    private void applyTabCustomName(Player target, DisplayParts parts) {
+    /**
+     * Gives TAB the shared custom name, or takes Skkaemok's back. Returns whether TAB took the
+     * name, or null when there was none to give.
+     */
+    private Boolean applyTabCustomName(Player target, DisplayParts parts) {
         if (parts.tabCustomName() != null) {
-            tabCustomNameBridge.setCustomTabName(target, parts.tabCustomName());
-        } else {
-            tabCustomNameBridge.resetCustomTabName(target);
+            return tabCustomNameBridge.setCustomTabName(target, parts.tabCustomName());
         }
+        tabCustomNameBridge.resetCustomTabName(target);
+        return null;
     }
 
     /**
@@ -481,8 +559,11 @@ public final class NametagManager {
         final DisplayDecoration decoration;
         final boolean manageDisplay;
         final boolean useTabCustomName;
-        /** TAB formats this player's tab-list name, so viewers without an override get TAB's. */
-        final boolean tabFormatsName;
+        /**
+         * TAB formats this player's tab-list name, so viewers without an override get TAB's.
+         * Read again after each write to TAB: a name TAB did not take is sent directly.
+         */
+        boolean tabFormatsName;
         final boolean managesTabListNames;
         final boolean hasGlobalTablistName;
         final String globalNickname;
@@ -497,12 +578,18 @@ public final class NametagManager {
             decoration = resolveDecoration(target, teamInfo);
             manageDisplay = tabIntegration.shouldManageDisplay();
             useTabCustomName = tabIntegration.shouldUseTabCustomTabName();
-            tabFormatsName = useTabCustomName && tabCustomNameBridge.formatsTabList(target);
             managesTabListNames = tabIntegration.managesTabListNames();
+            readTabOwnership(null);
             hasGlobalTablistName = tablistNameManager.hasTablistName(target);
             globalNickname = nameManager.getRawNickname(target);
             globalTablistName = tablistNameManager.resolveTablistName(target, null);
             viewerTabTemplate = plugin.getConfig().getString("output.tablist", TablistPresentation.DEFAULT_TEMPLATE);
+        }
+
+        /** {@code written}: whether TAB just took the shared name, or null when none was written. */
+        void readTabOwnership(Boolean written) {
+            tabFormatsName = useTabCustomName && managesTabListNames && !Boolean.FALSE.equals(written)
+                    && tabCustomNameBridge.formatsTabList(target);
         }
 
         Component nickname(String raw) {
@@ -643,7 +730,12 @@ public final class NametagManager {
             globalPriorityTasks.put(id, Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 globalPriorityTasks.remove(id);
                 Player current = Bukkit.getPlayer(id);
-                if (current != null && plugin.isEnabled()) applyTabCustomName(current, buildParts(current, null));
+                if (current == null || !plugin.isEnabled()) return;
+                boolean tabOwned = tabCustomNameBridge.formatsTabList(current);
+                Boolean written = applyTabCustomName(current, buildParts(current, null));
+                // TAB took or refused the name since the last update: the viewers' names change hands.
+                if (tabOwned != (!Boolean.FALSE.equals(written) && tabCustomNameBridge.formatsTabList(current)))
+                    refreshDecorations(current);
             }, delay));
         }
         for (Player viewer : Bukkit.getOnlinePlayers()) {
@@ -732,7 +824,7 @@ public final class NametagManager {
             );
             packetApi.getPlayerManager().sendPacketSilently(viewer, packet);
             teams.add(teamName);
-            appliedTeams.put(pair, next);
+            rememberTeam(pair, next);
         } catch (Exception e) {
             plugin.getLogger().log(Level.SEVERE, "Error sending fake nametag team packet.", e);
         }
@@ -792,7 +884,7 @@ public final class NametagManager {
         // Each synthetic team belongs to one target, so only that pair's state is stale.
         for (var entry : teamNames.entrySet()) {
             if (teamName.equals(entry.getValue())) {
-                appliedTeams.remove(new ClientPlayerInfo.Pair(entry.getKey(), viewer.getUniqueId()));
+                forgetTeam(new ClientPlayerInfo.Pair(entry.getKey(), viewer.getUniqueId()));
             }
         }
         if (teams.isEmpty()) {

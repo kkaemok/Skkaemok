@@ -64,7 +64,8 @@ final class NametagHarness implements AutoCloseable {
     TablistNameManager tabs;
     SkinManager skins;
     LuckPermsHook luckPerms;
-    final TabCustomNameBridge tabBridge = mock(TabCustomNameBridge.class);
+    /** A mock, or the real bridge talking to the TAB API test double. */
+    TabCustomNameBridge tabBridge;
     final PluginManager pluginManager = mock(PluginManager.class, withSettings().stubOnly());
     final BukkitScheduler scheduler = mock(BukkitScheduler.class, withSettings().stubOnly());
     final AtomicBoolean primaryThread = new AtomicBoolean(true);
@@ -75,6 +76,8 @@ final class NametagHarness implements AutoCloseable {
     volatile boolean capture;
     record Sent(Player viewer, PacketWrapper<?> packet) {}
     final List<Sent> sent = java.util.Collections.synchronizedList(new ArrayList<>());
+    /** When set, receives every packet Skkaemok sends, as the viewer's connection would. */
+    volatile java.util.function.Consumer<Sent> wire;
     /** The main scoreboard whose teams are mirrored; null means no scoreboard. */
     volatile org.bukkit.scoreboard.Scoreboard mainScoreboard;
     final List<Player> online = new ArrayList<>();
@@ -84,7 +87,20 @@ final class NametagHarness implements AutoCloseable {
     NametagManager manager;
 
     NametagHarness() {
+        this(false);
+    }
+
+    /** With {@code realTabBridge}, TAB's custom names go through the real bridge to the TAB double. */
+    NametagHarness(boolean realTabBridge) {
         try {
+            if (realTabBridge) {
+                org.bukkit.plugin.Plugin tab = mock(org.bukkit.plugin.Plugin.class, withSettings().stubOnly());
+                when(tab.isEnabled()).thenReturn(true);
+                when(pluginManager.getPlugin("TAB")).thenReturn(tab);
+                tabBridge = new TabCustomNameBridge(plugin, new TabIntegration(plugin));
+            } else {
+                tabBridge = mock(TabCustomNameBridge.class);
+            }
             manager = setup();
         } catch (RuntimeException | Error ex) {
             bukkit.close();
@@ -145,6 +161,9 @@ final class NametagHarness implements AutoCloseable {
                                 .incrementAndGet();
                         if (capture && call.getArgument(0) instanceof Player viewer)
                             sent.add(new Sent(viewer, wrapper));
+                        java.util.function.Consumer<Sent> connection = wire;
+                        if (connection != null && call.getArgument(0) instanceof Player viewer)
+                            connection.accept(new Sent(viewer, wrapper));
                     }
                 }
             }
@@ -171,7 +190,8 @@ final class NametagHarness implements AutoCloseable {
         UUID id = UUID.nameUUIDFromBytes(name.getBytes());
         PlayerProfile profile = proxy(PlayerProfile.class, (method, args) ->
                 method.getName().equals("getProperties") ? Set.of() : null);
-        net.kyori.adventure.text.Component listName = net.kyori.adventure.text.Component.text(name);
+        // Paper's playerListName() gives the plain name when no custom list name is set.
+        net.kyori.adventure.text.Component[] listName = {null};
         Player player = proxy(Player.class, (method, args) -> switch (method.getName()) {
             case "getUniqueId" -> id;
             case "getName" -> name;
@@ -181,7 +201,13 @@ final class NametagHarness implements AutoCloseable {
             case "getScoreboard" -> mainScoreboard;
             case "getGameMode" -> GameMode.SURVIVAL;
             case "getTrackedBy" -> Set.of();
-            case "playerListName" -> listName;
+            case "playerListName" -> {
+                if (args != null && args.length == 1) {
+                    listName[0] = (net.kyori.adventure.text.Component) args[0];
+                    yield null;
+                }
+                yield listName[0] == null ? net.kyori.adventure.text.Component.text(name) : listName[0];
+            }
             case "hidePlayer" -> {
                 profileRefreshes.incrementAndGet();
                 yield null;
@@ -224,6 +250,16 @@ final class NametagHarness implements AutoCloseable {
                     return 0;
                 });
         return (T) self[0];
+    }
+
+    ClientPlayerInfo clientInfo() {
+        try {
+            java.lang.reflect.Field field = NametagManager.class.getDeclaredField("clientPlayerInfo");
+            field.setAccessible(true);
+            return (ClientPlayerInfo) field.get(manager);
+        } catch (ReflectiveOperationException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     void runScheduled() {

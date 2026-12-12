@@ -4,6 +4,8 @@ import com.google.gson.*;
 import com.google.gson.reflect.TypeToken;
 
 import org.kkaemok.skkaemok.appearance.*;
+import org.kkaemok.skkaemok.skin.SkinData;
+import org.kkaemok.skkaemok.skin.SkinSources;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
@@ -26,22 +28,50 @@ public final class AppearanceStorage {
 
     public Map<String, Appearance> presets() throws IOException {
         try {
-            Map<String, Appearance> presets = read("appearance-presets.json", PRESETS, new LinkedHashMap<>());
-            presetsFailure = null;
+            Map<String, Appearance> presets = new LinkedHashMap<>();
+            read("appearance-presets.json", PRESETS, Map.<String, Appearance>of())
+                    .forEach((name, appearance) -> presets.put(name, sanitize(appearance)));
+            setPresetsFailure(null);
             return presets;
         } catch (IOException ex) {
-            presetsFailure = ex;
+            setPresetsFailure(ex);
             throw ex;
         }
     }
 
     public List<TimedOverrides.Recovery> recovery() throws IOException {
-        return read("temporary-appearances.json", RECOVERY, List.of());
+        Path path = folder.resolve("temporary-appearances.json");
+        try {
+            List<TimedOverrides.Recovery> recovery = new ArrayList<>();
+            for (TimedOverrides.Recovery entry : read("temporary-appearances.json", RECOVERY, List.<TimedOverrides.Recovery>of()))
+                recovery.add(entry == null ? null
+                        : new TimedOverrides.Recovery(entry.scope(), sanitize(entry.base()), entry.fields()));
+            JsonStoreFile.markFailed(path, null);
+            return recovery;
+        } catch (IOException ex) {
+            JsonStoreFile.markFailed(path, ex.getMessage());
+            throw ex;
+        }
     }
 
     /** Marks loaded presets as invalid: the file is kept as it is until it loads again. */
     public void rejectPresets(IOException cause) {
+        setPresetsFailure(cause);
+    }
+
+    private void setPresetsFailure(IOException cause) {
         presetsFailure = cause;
+        JsonStoreFile.markFailed(folder.resolve("appearance-presets.json"), cause == null ? null : cause.getMessage());
+    }
+
+    /** Skins saved by older versions can record a URL source with a private query. */
+    private static Appearance sanitize(Appearance appearance) {
+        if (appearance == null || appearance.skin() == null) return appearance;
+        SkinData skin = appearance.skin();
+        String source = SkinSources.redactText(skin.getSource());
+        if (Objects.equals(source, skin.getSource())) return appearance;
+        return new Appearance(appearance.nametag(), appearance.chat(), appearance.tablist(),
+                new SkinData(skin.getValue(), skin.getSignature(), source, skin.getUpdatedAt()));
     }
 
     public void savePresets(Map<String, Appearance> presets) throws IOException {
@@ -64,6 +94,7 @@ public final class AppearanceStorage {
         Path path = folder.resolve(file);
         if (!Files.exists(path)) return empty;
         try {
+            // A blank or null document is a failed load, never an empty store.
             T result = gson.fromJson(Files.readString(path, StandardCharsets.UTF_8), type);
             if (result == null) throw new IOException("Empty appearance storage: " + file);
             return result;

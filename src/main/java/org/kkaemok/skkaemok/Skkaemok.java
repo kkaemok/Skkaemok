@@ -286,6 +286,14 @@ public final class Skkaemok extends JavaPlugin {
     }
 
     public void reloadSkkaemok() {
+        reloadAndReport();
+    }
+
+    /**
+     * Reloads the configuration and data files. Returns the names of the data files that failed
+     * to load: their last loaded values stay in use and they are not written until they load.
+     */
+    public java.util.List<String> reloadAndReport() {
         reloadConfig();
         if (appearances != null) {
             try {
@@ -335,6 +343,7 @@ public final class Skkaemok extends JavaPlugin {
         }
         refreshOnlinePlayers();
         if (nameSnapshots != null) nameSnapshots.reload();
+        return org.kkaemok.skkaemok.storage.StorageStatus.failedFiles(getDataFolder().toPath());
     }
 
     private void registerOutgoingMessageRewriteListener() {

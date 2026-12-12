@@ -767,7 +767,8 @@ public final class AppearanceService implements AutoCloseable {
                 "Skin: "
                         + (skin == null
                                 ? "native"
-                                : skin.getSource() == null ? "stored texture" : skin.getSource()));
+                                : skin.getSource() == null ? "stored texture"
+                                        : org.kkaemok.skkaemok.skin.SkinSources.redactText(skin.getSource())));
         lines.add("Skin request: " + skinService.requestStatus(scope.target(), scope.viewer()));
         Player target = Bukkit.getPlayer(scope.target()),
                 viewer = scope.viewer() == null ? null : Bukkit.getPlayer(scope.viewer());

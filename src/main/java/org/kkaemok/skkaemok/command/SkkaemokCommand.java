@@ -62,8 +62,16 @@ public final class SkkaemokCommand implements CommandExecutor, TabCompleter {
                 sender.sendMessage("You do not have permission to do that.");
                 return true;
             }
-            plugin.reloadSkkaemok();
-            sender.sendMessage("Skkaemok reloaded.");
+            List<String> failed = plugin.reloadAndReport();
+            if (failed.isEmpty()) {
+                sender.sendMessage("Skkaemok reloaded.");
+            } else {
+                sender.sendMessage("Skkaemok reloaded, but " + failed.size()
+                        + (failed.size() == 1 ? " file" : " files") + " could not be loaded: "
+                        + String.join(", ", failed) + ". Their last loaded values stay in use, and"
+                        + " they are not saved until they load. Fix or restore them (details are"
+                        + " in the console), then run /skkaemok reload again.");
+            }
             return true;
         }
 

@@ -10,8 +10,9 @@ public final class SkinRequestFailedEvent extends Event {
 
     public SkinRequestFailedEvent(AppearanceScope scope, String source, String reason) {
         this.scope = scope;
-        this.source = source;
-        this.reason = reason;
+        // A URL source may carry a private token in its query; listeners only see the redacted form.
+        this.source = org.kkaemok.skkaemok.skin.SkinSources.redactText(source);
+        this.reason = org.kkaemok.skkaemok.skin.SkinSources.redactText(reason);
     }
 
     public AppearanceScope getScope() {

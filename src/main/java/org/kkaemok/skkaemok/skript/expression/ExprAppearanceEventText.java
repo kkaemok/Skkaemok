@@ -40,7 +40,7 @@ public final class ExprAppearanceEventText extends SimpleExpression<String> {
                     skin == null
                             ? null
                             : pattern < 11
-                                    ? skin.getSource()
+                                    ? org.kkaemok.skkaemok.skin.SkinSources.redactText(skin.getSource())
                                     : pattern < 13 ? skin.getValue() : skin.getSignature();
         } else {
             Appearance appearance =

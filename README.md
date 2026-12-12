@@ -72,7 +72,8 @@ Every syntax, with examples, is on the [Syntax](https://github.com/kkaemok/Skkae
 - **Scoreboard teams:** the real team is never changed. Skkaemok sends each viewer a copy that carries the nickname.
 - **Restarts:** hidden nametags last until either player leaves or the server restarts. Temporary changes also end on restart.
 - **Chat:** player names in chat are replaced, but the text of chat messages is never changed.
-- **Saved files:** if a file in the plugin folder fails to load, Skkaemok keeps its last values and won't overwrite the file. Fix it, then run `/skkaemok reload`.
+- **Saved files:** if a file in the plugin folder fails to load, Skkaemok keeps its last values and won't overwrite the file. An empty file, or one holding only `null`, also counts as failed; an empty store is `{}`. `/skkaemok reload` lists the files that didn't load. Fix them, then reload again.
+- **Skin URLs:** the saved source, logs and events show a skin URL without its query string. The full URL goes only to MineSkin. Keep `skin.url.allow-unsigned` off: an unsigned skin sends the whole URL to every player.
 
 [How It Works](https://github.com/kkaemok/Skkaemok/wiki/How-It-Works) covers the details, and [Known Limitations](https://github.com/kkaemok/Skkaemok/wiki/Known-Limitations) lists what to watch out for.
 
@@ -80,7 +81,7 @@ Every syntax, with examples, is on the [Syntax](https://github.com/kkaemok/Skkae
 
 | Command | Permission | What it does |
 |---|---|---|
-| `/skkaemok reload` | `skkaemok.op` | Reloads `config.yml`, presets and saved names |
+| `/skkaemok reload` | `skkaemok.op` | Reloads `config.yml`, presets and saved names, and lists any file that did not load |
 | `/skkaemok inspect <player> [viewer]` | `skkaemok.inspect` or `skkaemok.op` | Shows the names, skin, aliases and timers a viewer sees for a player |
 
 Both permissions default to operators.

@@ -259,7 +259,7 @@ public final class SkinService {
         }
         String normalized = normalizeUrl(url);
         if (normalized == null) {
-            warn("Invalid skin URL: " + url);
+            warn("Invalid skin URL: " + SkinSources.redactUrl(url));
             return false;
         }
         if (requireMineSkinKey && mineSkinApiKey == null) {
@@ -288,7 +288,7 @@ public final class SkinService {
         }
         String normalized = normalizeUrl(url);
         if (normalized == null) {
-            warn("Invalid skin URL: " + url);
+            warn("Invalid skin URL: " + SkinSources.redactUrl(url));
             return false;
         }
         if (requireMineSkinKey && mineSkinApiKey == null) {
@@ -357,21 +357,21 @@ public final class SkinService {
                                                                     new AppearanceScope(
                                                                             key.target(),
                                                                             key.viewer()),
-                                                                    url == null ? "username" : url,
+                                                                    url == null ? "username" : SkinSources.redactUrl(url),
                                                                     error == null
                                                                             ? "No skin texture was"
                                                                                     + " returned."
-                                                                            : String.valueOf(
+                                                                            : SkinSources.redactText(String.valueOf(
                                                                                     error
-                                                                                            .getMessage())));
+                                                                                            .getMessage()))));
                                         });
                                 warn(
                                         "Remote skin resolution failed"
-                                                + (url == null ? "." : " for URL " + url + ".")
+                                                + (url == null ? "." : " for URL " + SkinSources.redactUrl(url) + ".")
                                                 + (error == null
                                                         ? " See the preceding Mojang/MineSkin"
                                                                 + " response."
-                                                        : " " + error.getMessage()));
+                                                        : " " + SkinSources.redactText(error.getMessage())));
                                 return;
                             }
                             runSync(
@@ -730,6 +730,7 @@ public final class SkinService {
     }
 
     private CompletableFuture<SkinData> requestMineSkinQueueAsync(String url) {
+        String source = SkinSources.label("mineskin:url:", url);
         JsonObject payload = buildMineSkinRequestBody(url);
         return postMineSkinAsync("/v2/queue", payload)
                 .thenCompose(
@@ -739,7 +740,7 @@ public final class SkinService {
                             }
                             if (response.status == 200) {
                                 return CompletableFuture.completedFuture(
-                                        parseMineSkin(response.body, "mineskin:url:" + sourceLabel(url)));
+                                        parseMineSkin(response.body, source));
                             }
                             if (response.status == 202) {
                                 String jobId = readJobId(response.body);
@@ -747,7 +748,7 @@ public final class SkinService {
                                     warn("MineSkin queue response missing job id.");
                                     return CompletableFuture.completedFuture(null);
                                 }
-                                return pollMineSkinJobAsync(jobId, "mineskin:url:" + url);
+                                return pollMineSkinJobAsync(jobId, source);
                             }
                             if (response.status == 429) {
                                 warnRateLimit("MineSkin queue rate limited", response.body);
@@ -766,6 +767,7 @@ public final class SkinService {
     }
 
     private CompletableFuture<SkinData> requestMineSkinGenerateAsync(String url) {
+        String source = SkinSources.label("mineskin:url:", url);
         JsonObject payload = buildMineSkinRequestBody(url);
         return postMineSkinAsync("/v2/generate", payload)
                 .thenApply(
@@ -774,7 +776,7 @@ public final class SkinService {
                                 return null;
                             }
                             if (response.status == 200) {
-                                return parseMineSkin(response.body, "mineskin:url:" + sourceLabel(url));
+                                return parseMineSkin(response.body, source);
                             }
                             if (response.status == 429) {
                                 warnRateLimit("MineSkin generate rate limited", response.body);
@@ -855,7 +857,7 @@ public final class SkinService {
                         })
                 .exceptionally(
                         ex -> {
-                            warn("MineSkin job status request failed: " + ex.getMessage());
+                            warn("MineSkin job status request failed: " + SkinSources.redactText(ex.getMessage()));
                             future.complete(null);
                             return null;
                         });
@@ -966,7 +968,7 @@ public final class SkinService {
             JsonObject body = parseJsonObject(response.body());
             return new MineSkinResponse(response.statusCode(), body);
         } catch (Exception e) {
-            warn("MineSkin request failed: " + e.getMessage());
+            warn("MineSkin request failed: " + SkinSources.redactText(e.getMessage()));
             return null;
         }
     }
@@ -1030,7 +1032,7 @@ public final class SkinService {
         }
         String message = readFirstErrorMessage(body);
         if (message != null) {
-            warn("MineSkin error: " + message);
+            warn("MineSkin error: " + SkinSources.redactText(message));
         }
     }
 
@@ -1111,7 +1113,7 @@ public final class SkinService {
 
         String json = gson.toJson(root);
         String value = Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
-        return new SkinData(value, null, "url:" + sourceLabel(normalized), System.currentTimeMillis());
+        return new SkinData(value, null, SkinSources.label("url:", normalized), System.currentTimeMillis());
     }
 
     private String normalizeName(String name) {
@@ -1130,8 +1132,7 @@ public final class SkinService {
      * signatures of a private or expiring link. The full URL is only sent to MineSkin.
      */
     static String sourceLabel(String normalizedUrl) {
-        int query = normalizedUrl.indexOf('?');
-        return query < 0 ? normalizedUrl : normalizedUrl.substring(0, query);
+        return SkinSources.redactUrl(normalizedUrl);
     }
 
     static String normalizeUrl(String url) {
@@ -1250,7 +1251,8 @@ public final class SkinService {
         return requests.pending(key) ? "pending" : requestResults.getOrDefault(key, "idle");
     }
 
-    private void skinResult(AppearanceScope scope, String source, ChangeResult result) {
+    private void skinResult(AppearanceScope scope, String rawSource, ChangeResult result) {
+        String source = SkinSources.redactText(rawSource);
         var key = new SkinRequests.Key(scope.target(), scope.viewer());
         requestResults.put(
                 key,
@@ -1258,12 +1260,12 @@ public final class SkinService {
                         ? "applied"
                         : result.status().name().toLowerCase(java.util.Locale.ROOT)
                                 + ": "
-                                + result.message());
+                                + SkinSources.redactText(result.message()));
         while (requestResults.size() > 2048)
             requestResults.remove(requestResults.keySet().iterator().next());
         if (!result.success() && appearances != null)
             Bukkit.getPluginManager()
-                    .callEvent(new SkinRequestFailedEvent(scope, source, result.message()));
+                    .callEvent(new SkinRequestFailedEvent(scope, source, SkinSources.redactText(result.message())));
     }
 
     public ChangeResult requestSkin(AppearanceScope scope, String source, boolean url) {
@@ -1318,8 +1320,8 @@ public final class SkinService {
                                                             error == null
                                                                     ? "No skin texture was"
                                                                             + " returned."
-                                                                    : String.valueOf(
-                                                                            error.getMessage()))
+                                                                    : SkinSources.redactText(String.valueOf(
+                                                                            error.getMessage())))
                                                     : appearances.setSkin(scope, resolved);
                                     skinResult(scope, source, result);
                                 }));

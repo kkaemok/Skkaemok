@@ -79,6 +79,13 @@
   viewer, and the source of `save appearance`, stays one player. A batch of
   changes refreshes snapshots once and each target's display once, after every
   value is stored.
+- A data file that is empty, holds only whitespace or holds `null` is a failed
+  load, like malformed JSON. Previously it loaded as an empty store, and the
+  next save replaced the values in use. A file holding `{}` is an empty store.
+  When some entries of a readable file are skipped, the file is first copied
+  to `<name>.skipped-<date>-<time>.bak`.
+- `/skkaemok reload` names the files that did not load, instead of always
+  reporting success.
 - A data file that fails to load is no longer overwritten. Skkaemok logs the
   error, keeps the values it loaded before and refuses to save that file until
   it loads again. Previously a later save replaced `viewer-names.json` with an
@@ -88,6 +95,30 @@
   shared tab-list name. Skkaemok sends its own name only to viewers with a
   viewer-specific tablist value, and resetting that value gives the name back
   to TAB. Previously both wrote the name and the last packet won.
+- When TAB does not take a global tab-list name, for example because it has
+  not loaded the player yet, Skkaemok sends that player's name to viewers
+  itself, warns once and gives the name to TAB once TAB takes it. Previously
+  nobody wrote the name. With `tab.manage-names: false` nothing is sent.
+- Skkaemok's TAB event handlers are removed with TAB's matching method when
+  Skkaemok is disabled. Previously TAB 6 kept them. They are registered once,
+  and a registration that fails halfway is undone.
+- Switching `tab.manage-names` and running `/skkaemok reload` gives every
+  viewer the current name. Previously a viewer with a viewer-specific tablist
+  value could keep the old TAB custom name until TAB reloaded. A name given
+  back to TAB or the server is now read after the packets they already sent.
+- A hidden nametag, or a nametag Skkaemok decorates, stays after `/tab reload`
+  with TAB's scoreboard teams on. When another plugin's team packet moves the
+  player out of Skkaemok's team on a client, Skkaemok puts it back on the next
+  tick, for that viewer only. Its own packets do not trigger this, so the two
+  plugins do not keep reassigning the player.
+- Editing a LuckPerms group's prefixes, suffixes, meta, parents or weight
+  updates nametags at once, also when LuckPerms saves the group to a remote
+  database after the next tick. Previously the change showed only after the
+  next recalculation, such as a world change or `/lp sync`.
+- Resetting a tab-list name on a server without TAB clears it again when the
+  server had sent none, so the client shows the player's team prefix and
+  suffix, such as a LuckPerms prefix. Previously the plain name was sent and
+  hid them.
 - Custom tab-list names are set again after TAB reloads or reloads a player.
   If TAB is installed with tab-list name formatting turned off, Skkaemok warns
   once and writes the names itself.
@@ -124,7 +155,13 @@
   If another plugin replaces Skkaemok's skin, that skin becomes the one a
   later reset restores.
 - The recorded source of a skin loaded from a URL no longer includes the
-  URL's query string, which can hold access tokens.
+  URL's query string, user info or fragment, which can hold access tokens.
+  This covers MineSkin's queue, which kept the query when MineSkin answered
+  later, the direct generate request, the failure event, warnings, `/skkaemok
+  inspect`, presets and viewer skins. Sources saved by earlier versions are
+  cleaned when they load. `skin.url.allow-unsigned` stays off by default: an
+  unsigned skin's texture carries the whole URL to every client, so use only
+  public links with it.
 - The PacketEvents download no longer installs a new major version. It
   installs only the tested 2.x line and otherwise asks for a manual install.
 - The wiki covers supported server versions, networks, other scoreboard
