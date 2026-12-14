@@ -76,6 +76,8 @@ final class ClientPlayerInfo implements AutoCloseable {
     private final Map<Pair, PlayerInfo> observed = new ConcurrentHashMap<>();
     /** Pairs whose tab-list name the viewer was sent by someone else, even if it was none. */
     private final Set<Pair> displaySeen = ConcurrentHashMap.newKeySet();
+    // A UUID may already belong to a new connection when its previous queue drains.
+    private final Map<UUID, Object> sessions = new ConcurrentHashMap<>();
     private final Set<Pair> failed = ConcurrentHashMap.newKeySet();
     private final PacketListenerAbstract listener;
     private final DisplaySender displaySender;
@@ -194,8 +196,11 @@ final class ClientPlayerInfo implements AutoCloseable {
      * out, so the read waits for them too. Sends stay in the order they were made.
      */
     private void afterQueued(Player viewer, Pair pair, Runnable send) {
+        Object targetSession = sessions.computeIfAbsent(pair.target(), ignored -> new Object());
+        Object viewerSession = sessions.computeIfAbsent(pair.viewer(), ignored -> new Object());
         viewerQueue.run(viewer, () -> {
-            if (closed) return;
+            if (closed || sessions.get(pair.target()) != targetSession
+                    || sessions.get(pair.viewer()) != viewerSession) return;
             try {
                 send.run();
             } catch (RuntimeException ex) {
@@ -288,6 +293,17 @@ final class ClientPlayerInfo implements AutoCloseable {
         if (displayAction && !actions.contains(Action.UPDATE_DISPLAY_NAME)) {
             actions = EnumSet.copyOf(actions);
             actions.add(Action.UPDATE_DISPLAY_NAME);
+            // The action mask applies to every row. An ADD without display data must
+            // not turn into a reset for a different player in the same packet.
+            for (int i = 0; i < rewritten.size(); i++) {
+                PlayerInfo row = rewritten.get(i);
+                Pair pair = new Pair(row.getProfileId(), viewer);
+                Appearance state = desired.get(pair);
+                if (state != null && state.display() != null) continue;
+                PlayerInfo preserved = copy(row);
+                preserved.setDisplayName(observed.get(pair).getDisplayName());
+                rewritten.set(i, preserved);
+            }
         }
         return new Rewritten(actions, rewritten);
     }
@@ -356,6 +372,7 @@ final class ClientPlayerInfo implements AutoCloseable {
     }
 
     synchronized void remove(UUID id) {
+        sessions.remove(id);
         desired.keySet().removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
         applied.keySet().removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
         observed.keySet().removeIf(pair -> pair.target().equals(id) || pair.viewer().equals(id));
@@ -364,7 +381,7 @@ final class ClientPlayerInfo implements AutoCloseable {
     }
 
     @Override public void close() {
-        synchronized (this) { closed = true; desired.clear(); applied.clear(); observed.clear(); displaySeen.clear(); failed.clear(); }
+        synchronized (this) { closed = true; sessions.clear(); desired.clear(); applied.clear(); observed.clear(); displaySeen.clear(); failed.clear(); }
         api.getEventManager().unregisterListener(listener);
     }
 }

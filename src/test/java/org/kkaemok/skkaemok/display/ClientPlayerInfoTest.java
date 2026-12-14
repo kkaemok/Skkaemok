@@ -7,6 +7,8 @@ import com.github.retrooper.packetevents.protocol.player.GameMode;
 import com.github.retrooper.packetevents.protocol.player.TextureProperty;
 import com.github.retrooper.packetevents.protocol.player.UserProfile;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoUpdate.PlayerInfo;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoUpdate.Action;
+import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +48,45 @@ class ClientPlayerInfoTest {
         when(profile.getProperties()).thenReturn(Set.of(new ProfileProperty("textures", "native", "signature")));
         when(target.getPlayerProfile()).thenReturn(profile);
         info = new ClientPlayerInfo(plugin, protocol, displays);
+    }
+
+    @Test
+    void addingADisplayActionForOnePlayerKeepsAnotherPlayersTabName() {
+        var privateName = Component.text("Private");
+        var otherName = Component.text("Managed by TAB");
+        var otherId = UUID.randomUUID();
+        info.apply(target, viewer, "Steve", privateName, null);
+        var display = new PlayerInfo(otherId);
+        display.setDisplayName(otherName);
+        info.observe(viewer.getUniqueId(), EnumSet.of(Action.UPDATE_DISPLAY_NAME), List.of(display));
+        var steve = new PlayerInfo(target.getUniqueId());
+        steve.setGameProfile(new UserProfile(target.getUniqueId(), "Steve"));
+        var other = new PlayerInfo(otherId);
+        other.setGameProfile(new UserProfile(otherId, "Alex"));
+        var result = info.observe(viewer.getUniqueId(), EnumSet.of(Action.ADD_PLAYER), List.of(steve, other));
+        assertTrue(result.actions().contains(Action.UPDATE_DISPLAY_NAME));
+        assertEquals(privateName, result.entries().getFirst().getDisplayName());
+        assertEquals(otherName, result.entries().getLast().getDisplayName());
+        assertNull(other.getDisplayName());
+    }
+
+    @Test
+    void queuedProfileUpdatesCannotCrossEitherPlayersDisconnect() {
+        when(target.isVisibleByDefault()).thenReturn(false);
+        when(target.getGameMode()).thenReturn(org.bukkit.GameMode.SURVIVAL);
+        var queue = new java.util.ArrayDeque<Runnable>();
+        info.viewerQueue((recipient, send) -> queue.add(send));
+        for (UUID leaving : List.of(target.getUniqueId(), viewer.getUniqueId())) {
+            info.apply(target, viewer, "Before", Component.text("Old"), null);
+            info.remove(leaving);
+            info.apply(target, viewer, "After", Component.text("New"), null);
+            assertEquals(2, queue.size());
+            queue.remove().run();
+            verify(protocol.getPlayerManager(), never()).sendPacketSilently(any(),
+                    any(com.github.retrooper.packetevents.wrapper.PacketWrapper.class));
+            info.remove(leaving);
+            queue.remove().run();
+        }
     }
 
     @Test
