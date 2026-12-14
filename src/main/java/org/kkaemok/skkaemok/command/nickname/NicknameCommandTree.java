@@ -37,7 +37,9 @@ public final class NicknameCommandTree {
 
         public static Needs of(NameIndex index) {
             var nicknames = index.visibleNicknames();
-            if (nicknames.isEmpty()) return NONE;
+            // The client completes from GameProfile, even when every preferred alias
+            // fell back to an account name. Never give it that job for synthetic profiles.
+            if (nicknames.isEmpty() && !index.usesCustomProfiles()) return NONE;
             boolean longNames = false, spacedNames = false;
             for (String preferred : nicknames.values()) {
                 longNames |= preferred.length() > ENTITY_NAME_LIMIT;

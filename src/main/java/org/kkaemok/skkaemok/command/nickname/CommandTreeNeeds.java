@@ -21,9 +21,9 @@ public final class CommandTreeNeeds {
 
     /** Records and returns what a tree about to be sent to {@code viewer} must allow for. */
     public Needs record(UUID viewer) {
-        Needs needs = Needs.of(names.apply(viewer));
-        sent.put(viewer, needs);
-        return needs;
+        // Serialize the snapshot read with changed(): a first packet racing a join
+        // must not overwrite the notification with a stale vanilla tree.
+        return sent.compute(viewer, (id, previous) -> Needs.of(names.apply(id)));
     }
 
     /** What the viewer's current tree was built for, or null before one was sent. */
@@ -35,13 +35,11 @@ public final class CommandTreeNeeds {
     public List<UUID> changed(Collection<UUID> viewers) {
         List<UUID> result = new ArrayList<>();
         for (UUID viewer : viewers) {
-            Needs previous = sent.get(viewer);
-            if (previous == null) continue;
-            Needs now = Needs.of(names.apply(viewer));
-            if (!previous.equals(now)) {
-                sent.put(viewer, now);
-                result.add(viewer);
-            }
+            sent.computeIfPresent(viewer, (id, previous) -> {
+                Needs now = Needs.of(names.apply(id));
+                if (!previous.equals(now)) result.add(id);
+                return now;
+            });
         }
         return result;
     }

@@ -33,12 +33,14 @@ public final class NicknameCommands implements Listener, AutoCloseable {
     private final NicknameCommandTree transformer = new NicknameCommandTree();
     private CommandNode<?> root;
     private volatile boolean active;
-    private boolean closed;
+    private volatile boolean closed;
     private final PacketListenerAbstract packets = new PacketListenerAbstract(PacketListenerPriority.HIGHEST) {
         @Override public void onPacketSend(PacketSendEvent event) {
-            if (!active || event.isCancelled() || event.getPacketType() != PacketType.Play.Server.DECLARE_COMMANDS) return;
+            if (closed || event.isCancelled() || event.getUser() == null || event.getPacketType() != PacketType.Play.Server.DECLARE_COMMANDS) return;
             UUID viewer = event.getUser().getUUID();
             NicknameCommandTree.Needs needs = viewer == null ? NicknameCommandTree.Needs.NONE : trees.record(viewer);
+            if (!needs.nicknames()) return;
+            if (!active) needs = new NicknameCommandTree.Needs(true, false, false);
             WrapperPlayServerDeclareCommands packet = new WrapperPlayServerDeclareCommands(event);
             var original = packet.getNodes();
             var rewritten = transformer.transform(original, postEffectsLocal(), needs);
@@ -90,15 +92,17 @@ public final class NicknameCommands implements Listener, AutoCloseable {
     }
 
     public void start() {
+        // The server can still suggest real accounts if native alias parsing is unavailable.
+        // Never let the client enumerate synthetic profile names as a fallback.
+        Bukkit.getPluginManager().registerEvents(this, plugin);
+        PacketEvents.getAPI().getEventManager().registerListener(packets);
+        names.addListener(namesChanged);
         try {
             com.mojang.brigadier.arguments.ArgumentType.class.getMethod("parse", com.mojang.brigadier.StringReader.class, Object.class);
         } catch (NoSuchMethodException ex) {
             plugin.getLogger().warning("Nickname command aliases require a server with source-aware Brigadier parsing. Native commands remain available; update Paper to use aliases.");
             return;
         }
-        Bukkit.getPluginManager().registerEvents(this, plugin);
-        PacketEvents.getAPI().getEventManager().registerListener(packets);
-        names.addListener(namesChanged);
         plugin.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
             if (closed) return;
             adapter.restore(); root = event.registrar().getDispatcher().getRoot(); install();
@@ -141,7 +145,7 @@ public final class NicknameCommands implements Listener, AutoCloseable {
             event.setSuggestions(reply.join());
             event.setCancelled(false);
         } catch (ReflectiveOperationException | RuntimeException ex) {
-            debug("suggestions for " + event.getBuffer() + " kept as built: " + ex);
+            debug("Keeping original suggestions after " + ex.getClass().getSimpleName());
         }
     }
 

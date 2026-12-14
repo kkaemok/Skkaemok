@@ -219,7 +219,7 @@ public final class Skkaemok extends JavaPlugin {
                                         getConfig()
                                                 .getBoolean(
                                                         "nickname-commands.private-message-plugin-commands",
-                                                        false)), this);
+                                                        false), nameSnapshots), this);
         Bukkit.getPluginManager().registerEvents(new DeathListener(nameRewriteService), this);
         Bukkit.getPluginManager().registerEvents(new AdvancementListener(nameRewriteService), this);
         Bukkit.getPluginManager()

@@ -259,12 +259,13 @@ public final class NameSnapshots implements Listener, AutoCloseable {
                 preferred,
                 Set.copyOf(new HashSet<>(List.of(nickname, chatName))),
                 display,
-                true);
+                true,
+                !nicknameDisplay.equals(Component.text(player.getName())));
     }
 
     private static NameIndex.Identity withVisibility(NameIndex.Identity identity, boolean visible) {
         return new NameIndex.Identity(identity.id(), identity.account(), identity.preferred(),
-                identity.aliases(), identity.output(), visible);
+                identity.aliases(), identity.output(), visible, identity.customProfile());
     }
 
     private static String plain(Component component) {

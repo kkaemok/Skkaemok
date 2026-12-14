@@ -9,6 +9,9 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.kkaemok.skkaemok.chat.ChatNameManager;
+import org.kkaemok.skkaemok.name.NameSnapshots;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
 import java.util.Locale;
 import java.util.Set;
@@ -26,6 +29,7 @@ public final class CommandInterceptor implements Listener {
 
     private final ChatNameManager chatNameManager;
     private final BooleanSupplier pluginCommands;
+    private final NameSnapshots snapshots;
 
     public CommandInterceptor(ChatNameManager chatNameManager) {
         this(chatNameManager, () -> false);
@@ -33,6 +37,11 @@ public final class CommandInterceptor implements Listener {
 
     /** {@code pluginCommands}: also rewrite other plugins' commands named msg, tell or w. */
     public CommandInterceptor(ChatNameManager chatNameManager, BooleanSupplier pluginCommands) {
+        this(chatNameManager, pluginCommands, null);
+    }
+
+    public CommandInterceptor(ChatNameManager chatNameManager, BooleanSupplier pluginCommands, NameSnapshots snapshots) {
+        this.snapshots = snapshots;
         if (chatNameManager == null || pluginCommands == null) {
             throw new IllegalArgumentException("ChatNameManager cannot be null");
         }
@@ -42,14 +51,14 @@ public final class CommandInterceptor implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onCommandPreprocess(PlayerCommandPreprocessEvent event) {
-        PrivateMessageTarget target = resolvePrivateMessageTarget(event.getMessage(), event.getPlayer());
-        if (target != null && target.modifiedCommand() != null) {
+        String target = resolvePrivateMessageTarget(event.getMessage(), event.getPlayer());
+        if (target != null) {
             // Continue through the normal event pipeline, preserving other plugins' checks.
-            event.setMessage(target.modifiedCommand());
+            event.setMessage(target);
         }
     }
 
-    private PrivateMessageTarget resolvePrivateMessageTarget(String message, Player viewer) {
+    private String resolvePrivateMessageTarget(String message, Player viewer) {
         if (message == null || message.isBlank()) {
             return null;
         }
@@ -71,33 +80,38 @@ public final class CommandInterceptor implements Listener {
             return null;
         }
 
-        int targetEnd = findWhitespace(message, targetStart);
-        if (targetEnd < 0) {
-            targetEnd = message.length();
+        int targetEnd;
+        String targetInput;
+        if (StringReader.isQuotedStringStart(message.charAt(targetStart))) {
+            if (snapshots == null) return null;
+            StringReader reader = new StringReader(message);
+            reader.setCursor(targetStart);
+            try {
+                targetInput = reader.readString();
+            } catch (CommandSyntaxException incomplete) {
+                return null;
+            }
+            targetEnd = reader.getCursor();
+            if (reader.canRead() && !Character.isWhitespace(reader.peek())) return null;
+        } else {
+            targetEnd = findWhitespace(message, targetStart);
+            if (targetEnd < 0) targetEnd = message.length();
+            targetInput = message.substring(targetStart, targetEnd);
         }
+        if (targetInput.startsWith("@")) return null;
+        if (!pluginCommands.getAsBoolean() && ownedByPlugin(label)) return null;
 
-        String targetInput = message.substring(targetStart, targetEnd);
-        if (targetInput.startsWith("@") || targetInput.indexOf('"') >= 0 || targetInput.indexOf('\'') >= 0) {
-            return null;
+        // Use the same combined, visibility-aware alias set as Brigadier. Scanning raw
+        // chat names alone can route a whisper to the wrong owner of a shared alias.
+        String originalName;
+        if (snapshots != null) {
+            originalName = snapshots.forViewer(viewer.getUniqueId()).aliasAccount(targetInput);
+        } else {
+            Player target = findPlayerByChatName(targetInput, viewer);
+            originalName = target == null ? null : target.getName();
         }
-        if (!pluginCommands.getAsBoolean() && ownedByPlugin(label)) {
-            return null;
-        }
-
-        Player target = findPlayerByChatName(targetInput, viewer);
-        if (target == null) {
-            return null;
-        }
-
-        String originalName = target.getName();
-        if (originalName.equals(targetInput)) {
-            return new PrivateMessageTarget(target, null);
-        }
-
-        String modifiedCommand = message.substring(0, targetStart)
-                + originalName
-                + message.substring(targetEnd);
-        return new PrivateMessageTarget(target, modifiedCommand);
+        if (originalName == null || originalName.equals(targetInput)) return null;
+        return message.substring(0, targetStart) + originalName + message.substring(targetEnd);
     }
 
     /** True when the label names another plugin's command rather than the vanilla one. */
@@ -164,8 +178,5 @@ public final class CommandInterceptor implements Listener {
             }
         }
         return match;
-    }
-
-    private record PrivateMessageTarget(Player target, String modifiedCommand) {
     }
 }

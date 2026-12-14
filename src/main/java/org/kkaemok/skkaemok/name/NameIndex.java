@@ -7,9 +7,36 @@ import java.util.*;
 
 /** Immutable, viewer-specific identities, safe to read from packet and suggestion callbacks. */
 public final class NameIndex {
-    public record Identity(UUID id, String account, String preferred, Set<String> aliases, Component output, boolean visible) {
-        public Identity { aliases = Set.copyOf(aliases); }
+    public record Identity(UUID id, String account, String preferred, Set<String> aliases, Component output, boolean visible,
+                           boolean customProfile) {
+        public Identity(UUID id, String account, String preferred, Set<String> aliases, Component output, boolean visible) {
+            this(id, account, preferred, aliases, output, visible,
+                    !account.equals(preferred) || !Component.text(account).equals(output));
+        }
+
+        public Identity {
+            // Keep the original spelling usable, but never insert invisible joiners, emoji
+            // tags or variation selectors into a command. Both spellings must be unique.
+            Set<String> inputs = new HashSet<>(aliases);
+            for (String name : aliases) inputs.add(commandText(name));
+            aliases = Set.copyOf(inputs);
+            preferred = commandText(preferred);
+        }
     }
+
+    private static final java.util.regex.Pattern INVISIBLE = java.util.regex.Pattern.compile(
+            "[\\p{Cf}\\p{Cc}\\p{Zl}\\p{Zp}\\uFE00-\\uFE0F\\x{E0100}-\\x{E01EF}]");
+
+    private static String commandText(String value) {
+        return INVISIBLE.matcher(value).replaceAll("");
+    }
+
+    /** A styled account name or ambiguous nickname can still have a synthetic client profile. */
+    public boolean usesCustomProfiles() {
+        return customProfiles;
+    }
+
+    private final boolean customProfiles;
     private final Map<UUID, Identity> identities;
     private final Map<String, UUID> accounts;
     private final Map<String, UUID> aliases;
@@ -19,10 +46,12 @@ public final class NameIndex {
         Map<String, UUID> accounts = new HashMap<>();
         Map<String, UUID> aliases = new HashMap<>();
         Set<String> ambiguous = new HashSet<>();
+        boolean profiles = false;
         for (Identity identity : values) {
             identities.put(identity.id(), identity);
             accounts.put(key(identity.account()), identity.id());
             if (!identity.visible()) continue;
+            profiles |= identity.customProfile();
             for (String alias : identity.aliases()) {
                 if (reserved(alias)) continue;
                 String key = key(alias);
@@ -31,6 +60,7 @@ public final class NameIndex {
                 if (previous != null && !previous.equals(identity.id())) { aliases.remove(key); ambiguous.add(key); }
             }
         }
+        this.customProfiles = profiles;
         this.identities = Map.copyOf(identities);
         this.accounts = Map.copyOf(accounts);
         this.aliases = Map.copyOf(aliases);
@@ -87,7 +117,7 @@ public final class NameIndex {
     }
 
     public static boolean reserved(String input) {
-        return input == null || input.isBlank() || input.startsWith("@") || input.startsWith("#") || input.equals("*");
+        return input == null || input.isBlank() || input.indexOf('§') >= 0 || input.startsWith("@") || input.startsWith("#") || input.equals("*");
     }
     public static String key(String name) {
         if (name == null) return "";
