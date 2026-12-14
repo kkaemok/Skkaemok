@@ -93,35 +93,14 @@ public final class PlayerSyncListener implements Listener {
     }
 
     private void applyNicknameToJoinMessage(PlayerJoinEvent event, Player player) {
-        Component originalMessage = event.joinMessage();
-        if (originalMessage == null) {
-            return;
-        }
-        String nickname = nameManager.loadNickname(player);
-        if (player.getName().equals(nickname)) {
-            return;
-        }
-        event.joinMessage(replaceOriginalName(originalMessage, player, nickname));
+        Component message = event.joinMessage();
+        Component next = chatNameService.connectionMessage(message, player, nameManager.loadNickname(player));
+        if (next != message) event.joinMessage(next);
     }
 
     private void applyNicknameToQuitMessage(PlayerQuitEvent event, Player player) {
-        Component originalMessage = event.quitMessage();
-        if (originalMessage == null) {
-            return;
-        }
-        String nickname = nameManager.loadNickname(player);
-        if (player.getName().equals(nickname)) {
-            return;
-        }
-        event.quitMessage(replaceOriginalName(originalMessage, player, nickname));
-    }
-
-    private Component replaceOriginalName(Component message, Player player, String nickname) {
-        Component formatted = chatNameService.formatNickname(player, nickname);
-        Component replacement = formatted == null ? Component.text(nickname) : formatted;
-        return message.replaceText(builder ->
-                builder.matchLiteral(player.getName())
-                        .replacement(replacement)
-        );
+        Component message = event.quitMessage();
+        Component next = chatNameService.connectionMessage(message, player, nameManager.loadNickname(player));
+        if (next != message) event.quitMessage(next);
     }
 }

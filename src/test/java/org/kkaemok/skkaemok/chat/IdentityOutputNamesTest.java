@@ -75,4 +75,28 @@ class IdentityOutputNamesTest {
         assertEquals("Alex",plain(output.rewrite(player(steve,"Alex"))));
         Component unknown=player(UUID.randomUUID(),"Steve"); assertSame(unknown,output.rewrite(unknown));
     }
+
+    @Test void contextualLabelsKeepTeamAndMessageStyleWithoutDuplicatingDecorations() {
+        var red = Component.text("Knight", NamedTextColor.RED).decorate(TextDecoration.BOLD);
+        var labels = new IdentityOutputNames(new NameIndex(List.of(
+                new NameIndex.Identity(steve, "Steve", "Knight", Set.of("Knight"), red, true))));
+        var team = Component.text("[Team]", NamedTextColor.GREEN);
+        var account = Component.empty().append(team).append(player(steve, "Steve"));
+        var item = Component.text("Steve", NamedTextColor.BLUE);
+        for (String key : List.of("death.attack.player", "chat.type.advancement.task",
+                "commands.teleport.success.entity.single")) {
+            var original = Component.translatable(key, NamedTextColor.GOLD, account, item);
+            var next = (TranslatableComponent) labels.rewrite(original);
+            var name = (Component) next.arguments().getFirst().value();
+            assertEquals("[Team]Knight", plain(name));
+            assertEquals(team, name.children().getFirst());
+            assertNull(name.children().getLast().color());
+            assertEquals(TextDecoration.State.NOT_SET, name.children().getLast().decoration(TextDecoration.BOLD));
+            assertEquals(item, next.arguments().get(1).value());
+            assertEquals(NamedTextColor.GOLD, next.color());
+        }
+        var join = Component.translatable("multiplayer.player.joined", account);
+        assertSame(join, labels.rewrite(join));
+        assertEquals(NamedTextColor.RED, labels.rewrite(player(steve, "Steve")).color());
+    }
 }

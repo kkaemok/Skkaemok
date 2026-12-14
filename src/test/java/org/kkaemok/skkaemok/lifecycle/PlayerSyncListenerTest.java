@@ -1,7 +1,11 @@
 package org.kkaemok.skkaemok.lifecycle;
 
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.key.Key;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -36,7 +40,7 @@ class PlayerSyncListenerTest {
     }
 
     @Test
-    void joinAndQuitMessagesShowTheFormattedNickname() {
+    void vanillaMessagesKeepTheOriginalStyleAndTranslation() {
         JavaPlugin plugin = mock(JavaPlugin.class);
         when(plugin.getConfig()).thenReturn(new YamlConfiguration());
         VanillaTeamService teams = mock(VanillaTeamService.class);
@@ -51,21 +55,37 @@ class PlayerSyncListenerTest {
         var listener = new PlayerSyncListener(names, mock(SkinManager.class), mock(NametagManager.class),
                 mock(TablistNameManager.class), chat);
 
-        var join = new PlayerJoinEvent(player, Component.text("Gradient_Bot joined the game"));
+        Component account = Component.text("Gradient_Bot")
+                .clickEvent(ClickEvent.suggestCommand("/tell Gradient_Bot ")).insertion("Gradient_Bot")
+                .hoverEvent(HoverEvent.showEntity(Key.key("minecraft:player"), player.getUniqueId()));
+        var original = Component.translatable("multiplayer.player.joined", NamedTextColor.YELLOW, account);
+        var join = new PlayerJoinEvent(player, original);
         try (var bukkit = mockStatic(org.bukkit.Bukkit.class)) {
             bukkit.when(org.bukkit.Bukkit::getOnlinePlayers).thenReturn(java.util.List.of());
             listener.onJoin(join);
         }
-        var quit = new PlayerQuitEvent(player, Component.text("Gradient_Bot left the game"),
+        var quit = new PlayerQuitEvent(player,
+                Component.translatable("multiplayer.player.left", NamedTextColor.YELLOW, account),
                 PlayerQuitEvent.QuitReason.DISCONNECTED);
         listener.onQuit(quit);
 
-        var plain = PlainTextComponentSerializer.plainText();
-        assertEquals("Knight joined the game", plain.serialize(join.joinMessage()));
-        assertEquals("Knight left the game", plain.serialize(quit.quitMessage()));
-        var legacy = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.builder()
-                .hexColors().build();
-        assertTrue(legacy.serialize(join.joinMessage()).startsWith("§#fe1010K"));
-        assertTrue(legacy.serialize(quit.quitMessage()).contains("§#1550eet"));
+        var json = GsonComponentSerializer.gson();
+        var label = Component.text("Knight").style(account.style());
+        assertEquals(Component.translatable("multiplayer.player.joined", NamedTextColor.YELLOW, label),
+                json.deserialize(json.serialize(join.joinMessage())));
+        assertEquals(Component.translatable("multiplayer.player.left", NamedTextColor.YELLOW, label),
+                json.deserialize(json.serialize(quit.quitMessage())));
+
+        var renamed = Component.translatable("multiplayer.player.joined.renamed", NamedTextColor.GOLD,
+                account, Component.text("Gradient_Bot")).append(Component.text("!", NamedTextColor.RED));
+        var expected = Component.translatable("multiplayer.player.joined.renamed", NamedTextColor.GOLD,
+                label, Component.text("Gradient_Bot")).append(Component.text("!", NamedTextColor.RED));
+        assertEquals(expected, chat.connectionMessage(renamed, player, "&aKnight"));
+        for (var custom : java.util.List.of(Component.text("Welcome Gradient_Bot"),
+                Component.translatable("custom.join", account),
+                Component.translatable("multiplayer.player.joined", Component.text("Welcome Gradient_Bot")))) {
+            assertSame(custom, chat.connectionMessage(custom, player, "&aKnight"));
+        }
+        assertNull(chat.connectionMessage(null, player, "&aKnight"));
     }
 }

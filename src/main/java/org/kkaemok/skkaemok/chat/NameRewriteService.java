@@ -1,6 +1,7 @@
 package org.kkaemok.skkaemok.chat;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TranslatableComponent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -49,6 +50,14 @@ public final class NameRewriteService {
             return Component.empty();
         }
         return Component.text(NO_REWRITE_MARKER).append(message);
+    }
+
+    Component announcement(Component message, Player player, int position) {
+        if (!(message instanceof TranslatableComponent translated)
+                || !VanillaPlayerMessages.announcement(translated.key())
+                || !chatNameManager.hasChatName(player)) return message;
+        String name = plain(formatter.parseNickname(chatNameManager.resolveChatName(player, null)));
+        return VanillaPlayerMessages.replace(translated, position, player, name, null, null);
     }
 
     public Component rewriteOnlinePlayerNames(Component message) {

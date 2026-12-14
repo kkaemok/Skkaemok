@@ -1,6 +1,8 @@
 package org.kkaemok.skkaemok.chat;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TranslatableComponent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -194,6 +196,20 @@ public final class ChatNameService {
     /** Forgets a player who left; their display name is not touched. */
     public void forget(Player player) {
         if (player != null) applied.remove(player.getUniqueId());
+    }
+
+    /** Paper can use the Bukkit display name instead of the native label on quit. */
+    public Component connectionMessage(Component message, Player player, String nickname) {
+        if (!(message instanceof TranslatableComponent translated)
+                || !VanillaPlayerMessages.connection(translated.key())) return message;
+        Component ours = applied.get(player.getUniqueId());
+        boolean useDisplay = ours != null && !translated.arguments().isEmpty()
+                && ours.equals(translated.arguments().getFirst().value());
+        if (!useDisplay && (nickname == null || nickname.equals(player.getName()))) return message;
+        String name = useDisplay ? resolveChatName(player) : nickname;
+        String plain = PlainTextComponentSerializer.plainText().serialize(formatter.parseNickname(name));
+        Component contextual = useDisplay ? decorateName(player, colorName(player, Component.text(plain))) : null;
+        return VanillaPlayerMessages.replace(translated, 0, player, plain, ours, contextual);
     }
 
     /** Formats a stored nickname the way chat shows it, without team prefix or suffix. */

@@ -22,6 +22,7 @@ public final class AdvancementListener implements Listener {
             return;
         }
 
-        event.message(nameRewriteService.rewritePlayerName(originalMessage, event.getPlayer()));
+        Component next = nameRewriteService.announcement(originalMessage, event.getPlayer(), 0);
+        if (next != originalMessage) event.message(next);
     }
 }

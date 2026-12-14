@@ -6,9 +6,6 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 
-import java.util.ArrayList;
-import java.util.List;
-
 public final class DeathListener implements Listener {
     private final NameRewriteService nameRewriteService;
 
@@ -28,11 +25,8 @@ public final class DeathListener implements Listener {
             return;
         }
 
-        List<Player> targets = new ArrayList<>();
-        targets.add(deadPlayer);
-        if (killer != null && !killer.equals(deadPlayer)) {
-            targets.add(killer);
-        }
-        event.deathMessage(nameRewriteService.rewritePlayerNames(message, targets));
+        Component next = nameRewriteService.announcement(message, deadPlayer, 0);
+        if (killer != null) next = nameRewriteService.announcement(next, killer, 1);
+        if (next != message) event.deathMessage(next);
     }
 }

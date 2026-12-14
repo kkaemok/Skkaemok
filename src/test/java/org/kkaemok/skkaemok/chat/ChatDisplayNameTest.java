@@ -79,4 +79,20 @@ class ChatDisplayNameTest {
         service.applyStoredChatName(player);
         assertEquals("EssentialsNick", shown());
     }
+
+    @Test
+    void paperQuitWithBukkitDisplayNameStripsOnlyOurOwnNicknameStyling() {
+        String gradient = "<gradient:red:blue>Knight</gradient>";
+        when(names.getRawChatName(player)).thenReturn(gradient);
+        when(names.resolveChatName(player, null)).thenReturn(gradient);
+        service.applyStoredChatName(player);
+        var quit = Component.translatable("multiplayer.player.left", display.get());
+        var updated = (net.kyori.adventure.text.TranslatableComponent)
+                service.connectionMessage(quit, player, gradient);
+        Component label = (Component) updated.arguments().getFirst().value();
+        assertEquals(Component.text("Knight"), label.compact());
+        var custom = Component.translatable("multiplayer.player.left",
+                Component.text("Knight", net.kyori.adventure.text.format.NamedTextColor.BLUE));
+        assertSame(custom, service.connectionMessage(custom, player, gradient));
+    }
 }

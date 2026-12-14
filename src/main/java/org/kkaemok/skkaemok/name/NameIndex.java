@@ -8,10 +8,10 @@ import java.util.*;
 /** Immutable, viewer-specific identities, safe to read from packet and suggestion callbacks. */
 public final class NameIndex {
     public record Identity(UUID id, String account, String preferred, Set<String> aliases, Component output, boolean visible,
-                           boolean customProfile) {
+                           boolean customProfile, String plainLabel) {
         public Identity(UUID id, String account, String preferred, Set<String> aliases, Component output, boolean visible) {
             this(id, account, preferred, aliases, output, visible,
-                    !account.equals(preferred) || !Component.text(account).equals(output));
+                    !account.equals(preferred) || !Component.text(account).equals(output), preferred);
         }
 
         public Identity {
