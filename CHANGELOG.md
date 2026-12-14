@@ -23,8 +23,15 @@
 - `set nick of X to Y` with an unset value no longer clears the nickname. Like
   the timed form, it warns and changes nothing. Reset and delete still clear it.
 - Regenerated `gradlew.bat` to match the official Gradle 9.3.1 wrapper.
-- Join and leave messages show a formatted nickname. Previously, MiniMessage
-  and legacy codes appeared as raw text, such as `<gradient:...>Knight`.
+- Vanilla join and leave translations use the nickname text with the original
+  message style. Player labels in deaths, advancements and command feedback
+  retain their contextual formatting. Custom literal messages are left alone.
+- Styled account names and duplicate nicknames keep server-side player
+  completion even when the only usable suggestions are account names.
+  Whisper recipients use the same visible aliases as native command arguments.
+- Player-list packets preserve unrelated tab names when adding display data.
+  Queued profile and tab restores are discarded when either player disconnects.
+- Reload and shutdown retire the HTTP client used by pending skin requests.
 - Tab completion in vanilla commands matches vanilla. A player who sees no
   nicknames gets the native command tree. Otherwise only player names change:
   - `/tp` no longer lists the server's `~ ~ ~` next to the client's

@@ -40,6 +40,14 @@ Tab completion is kept as close to vanilla as the client allows:
 
 `names.reject-reserved-aliases` (on by default) rejects names that would collide with selectors or score-holder syntax. `names.reject-ambiguous-aliases` (off by default) also rejects a name that matches another visible player's account name or alias. Duplicate display names are allowed by default, but an ambiguous command alias never resolves.
 
+The server also handles player suggestions when the visible nickname has the same text as the account name but uses colors, or when all aliases are ambiguous. The client would otherwise offer its internal profile entries. Invisible format characters and variation selectors are omitted from suggestions. The original spelling still works when unambiguous.
+
+The Skript `profile name` expression intentionally exposes the entry used by the viewer’s scoreboard. Use the real account name for other plugins that require usernames. Use `plain nick` for readable text.
+
+## Vanilla messages
+
+The default join, renamed-join and leave translations retain their keys and original formatting. Only the current player’s label changes. On Paper servers configured to use Bukkit display names on quit, Skkaemok recognizes its own display name and preserves the team decorations. Literal messages from other plugins remain theirs.
+
 ## Name length and validation
 
 - **Input limit:** names can use up to 1024 UTF-16 units of input, including formatting. Command input is also subject to the client's command length limit.
