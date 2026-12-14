@@ -187,6 +187,59 @@ class NativeNicknameCommandsTest {
         adapter.restore();
     }
 
+    @Test void paperWhisperRedirectsUseTheSamePlayerSuggestionsAndParseTheBody() throws Exception {
+        CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();
+        Class.forName("net.minecraft.server.commands.MsgCommand")
+                .getMethod("register", CommandDispatcher.class).invoke(null, dispatcher);
+        var adapter = new NativeBrigadierAdapter();
+        adapter.install(dispatcher.getRoot(), source -> names(true), ignored -> {});
+        Object viewer = source("Alice", "Steve");
+        for (String label : List.of("msg", "tell", "w")) {
+            String input = "/" + label + " ";
+            var suggestions = adapter.localNameSuggestions(input, viewer, provider -> true).join().getList();
+            var nick = suggestions.stream().filter(s -> s.getText().equals("\"깨묵 이름\"")).findFirst().orElseThrow();
+            assertFalse(suggestions.stream().anyMatch(s -> s.getText().contains("§") || s.getText().equals("Steve")));
+            String selected = nick.apply(input).substring(1) + " hello Steve";
+            var parsed = dispatcher.parse(selected, viewer);
+            assertFalse(parsed.getReader().canRead(), parsed.getExceptions().toString());
+            var context = parsed.getContext().getLastChild().build(selected);
+            assertEquals("Steve", playerName(context.getArgument("targets", Object.class)));
+            assertNotNull(context.getArgument("message", Object.class));
+        }
+        adapter.restore();
+    }
+
+    @Test void playerCompletionsCanBeAppliedAndExecutedWithoutTouchingTrailingText() throws Exception {
+        String nick = "Knight of the Eclipse";
+        var dispatcher = new CommandDispatcher<>();
+        var player = nativeType("EntityArgument", "players");
+        var selected = new java.util.concurrent.atomic.AtomicReference<String>();
+        for (String label : List.of("msg", "tell", "w", "give", "kick", "plugin:target")) {
+            dispatcher.register(literal(label).then(argument("targets", player)
+                    .then(argument("rest", StringArgumentType.greedyString()).executes(context -> {
+                        selected.set((String) playerName(context.getArgument("targets", Object.class)));
+                        return context.getArgument("rest", String.class).equals("unchanged Steve") ? 1 : 0;
+                    }))));
+        }
+        var adapter = new NativeBrigadierAdapter();
+        var index = new NameIndex(List.of(new NameIndex.Identity(STEVE, "Steve", nick, Set.of(nick),
+                net.kyori.adventure.text.minimessage.MiniMessage.miniMessage()
+                        .deserialize("<gradient:red:blue>" + nick + "</gradient>"), true)));
+        adapter.install(dispatcher.getRoot(), source -> index, ignored -> {});
+        Object viewer = source("Alice", "Steve");
+        for (var node : dispatcher.getRoot().getChildren()) {
+            String input = node.getName() + " \"Kni";
+            var suggestions = dispatcher.getCompletionSuggestions(dispatcher.parse(input, viewer)).join().getList();
+            assertEquals(List.of("\"" + nick + "\""), suggestions.stream().map(s -> s.getText()).toList());
+            for (String command : List.of(suggestions.getFirst().apply(input), node.getName() + " Steve")) {
+                selected.set(null);
+                assertEquals(1, dispatcher.execute(command + " unchanged Steve", viewer));
+                assertEquals("Steve", selected.get());
+            }
+        }
+        adapter.restore();
+    }
+
     /** Per-keystroke cost with 500 players, against the vanilla tree. Written to build/suggestion-benchmark.txt. */
     @Test void suggestionCostWithFiveHundredPlayers() throws Exception {
         int count = 500;
@@ -238,8 +291,14 @@ class NativeNicknameCommandsTest {
     /** A suggestion source like the server's: it lists online players and coordinates. */
     private static Object source(String viewer, String... players) throws Exception {
         Class<?> type = Class.forName("net.minecraft.commands.SharedSuggestionProvider");
-        Class<?> permissions = Class.forName("net.minecraft.commands.PermissionSource");
-        Object proxy = java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type, permissions}, (self, method, args) -> {
+        List<Class<?>> interfaces = new ArrayList<>(List.of(type));
+        try {
+            interfaces.add(Class.forName("net.minecraft.commands.PermissionSource"));
+        } catch (ClassNotFoundException ignored) {
+            // 1.21.5 checks SharedSuggestionProvider itself. 26.x uses PermissionSetSupplier.
+        }
+        Object proxy = java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), interfaces.toArray(Class<?>[]::new), (self, method, args) -> {
+            if (method.getName().equals("permissions")) return method.getReturnType().getField("ALL_PERMISSIONS").get(null);
             if (method.getName().equals("getOnlinePlayerNames")) return List.of(players);
             if (method.getName().startsWith("hasPermission")) return true; // an operator, who may use selectors
             if (method.isDefault()) return java.lang.reflect.InvocationHandler.invokeDefault(self, method, args);
