@@ -1,0 +1,59 @@
+name: Build and test
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - run: ./gradlew build
+
+  native-commands:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - paper: paper-1.21.5-114.jar
+            sha256: 2ae6ae22adf417699746e0f89fc2ef6cb6ee050a5f6608cee58f0535d60b509e
+            java: '21'
+          - paper: paper-1.21.8-60.jar
+            sha256: 8de7c52c3b02403503d16fac58003f1efef7dd7a0256786843927fa92ee57f1e
+            java: '21'
+          - paper: paper-26.2-135.jar
+            sha256: ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1
+            java: '25'
+          - paper: paper-26.3-277.jar
+            sha256: 7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425
+            java: '25'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: gradle
+      - name: Prepare Paper libraries without starting a world
+        env:
+          PAPER: ${{ matrix.paper }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/paper"
+          cd "$RUNNER_TEMP/paper"
+          curl --fail --location --retry 3 --user-agent "Skkaemok-tests/1.9 (https://github.com/kkaemok/Skkaemok)" \
+            "https://fill-data.papermc.io/v1/objects/$SHA256/$PAPER" -o paper.jar
+          echo "$SHA256  paper.jar" | sha256sum --check
+          java -Dpaperclip.patchonly=true -jar paper.jar
+      - name: Test native Brigadier arguments
+        run: ./gradlew test --tests '*NativeNicknameCommandsTest' -PnicknameNativeRuntime="$RUNNER_TEMP/paper"
