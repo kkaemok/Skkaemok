@@ -23,6 +23,7 @@ import java.util.logging.Logger;
 class SkinRequestLifecycleTest {
     private MockedStatic<Bukkit> bukkit;
     private SkinService service;
+    private HttpClient client;
     private AppearanceService appearances;
     private PluginManager events;
     private final List<Runnable> work = new ArrayList<>();
@@ -61,7 +62,7 @@ class SkinRequestLifecycleTest {
         bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
         bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
         bukkit.when(Bukkit::getPluginManager).thenReturn(events);
-        HttpClient client = mock(HttpClient.class);
+        client = mock(HttpClient.class);
         var field = SkinService.class.getDeclaredField("httpClient");
         field.setAccessible(true);
         field.set(service, client);
@@ -100,6 +101,29 @@ class SkinRequestLifecycleTest {
     void cleanup() {
         service.close();
         bukkit.close();
+    }
+
+    @Test
+    void queuedLookupsCannotUseNewEndpointsAfterReloadOrSendAfterClose() throws Exception {
+        for (boolean close : List.of(false, true)) {
+            service.requestSkin(scope, "Fixture", false);
+            service.requestSkin(scope, "https://example.com/skin.png", true);
+            assertEquals(2, work.size());
+            if (close) service.close();
+            else service.reloadConfig();
+            verify(client).shutdownNow();
+            if (!close) {
+                client = mock(HttpClient.class);
+                var field = SkinService.class.getDeclaredField("httpClient");
+                field.setAccessible(true);
+                field.set(service, client);
+            }
+            work.forEach(Runnable::run);
+            work.clear();
+            verify(client, never()).send(any(), any());
+            verify(appearances, never()).setSkin(any(), any());
+            verify(events, never()).callEvent(any());
+        }
     }
 
     @Test

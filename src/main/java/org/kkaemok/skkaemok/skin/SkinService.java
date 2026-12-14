@@ -56,7 +56,7 @@ public final class SkinService {
     private final NametagManager nametagManager;
     private final Gson gson;
     private final AtomicBoolean warnedNoKey;
-    private HttpClient httpClient;
+    private volatile HttpClient httpClient;
     private String profileApiBase;
     private String sessionApiBase;
     private Duration requestTimeout;
@@ -97,7 +97,8 @@ public final class SkinService {
         reloadConfig();
     }
 
-    public void reloadConfig() {
+    public synchronized void reloadConfig() {
+        if (closed) return;
         requests.clear();
         offlineRequests.clear();
         requestResults.clear();
@@ -137,7 +138,7 @@ public final class SkinService {
         this.profileApiBase = profileApiBase;
         this.sessionApiBase = sessionApiBase;
         this.requestTimeout = requestTimeout;
-        this.httpClient = httpClient;
+        HttpClient previous = this.httpClient;
         this.mineSkinApiBase = mineSkinApiBase;
         this.mineSkinApiKey = mineSkinApiKey;
         this.mineSkinUserAgent = mineSkinUserAgent;
@@ -150,6 +151,8 @@ public final class SkinService {
         this.mineSkinRequestTimeout = mineSkinRequestTimeout;
         this.allowUnsignedUrl = allowUnsignedUrl;
         this.warnedNoKey.set(false);
+        this.httpClient = httpClient;
+        if (previous != null) previous.shutdownNow();
     }
 
     public boolean setSkinFromPlayer(Player target, Player source) {
@@ -461,6 +464,9 @@ public final class SkinService {
     public void close() {
         closed = true;
         requests.clear();
+        offlineRequests.clear();
+        requestResults.clear();
+        httpClient.shutdownNow();
         // Undo server-profile texture changes so a subsequent enable starts from
         // the login identity rather than treating our custom skin as the original.
         for (var entry : originalTextures.entrySet()) {
@@ -630,13 +636,17 @@ public final class SkinService {
     }
 
     private CompletableFuture<SkinData> fetchSkinFromName(String name) {
+        HttpClient client = httpClient;
+        String profiles = profileApiBase, sessions = sessionApiBase;
+        Duration timeout = requestTimeout;
         CompletableFuture<SkinData> future = new CompletableFuture<>();
         Bukkit.getScheduler()
                 .runTaskAsynchronously(
                         plugin,
                         () -> {
                             try {
-                                SkinData skinData = fetchSkinFromNameSync(name);
+                                SkinData skinData = closed || client != httpClient ? null
+                                        : fetchSkinFromNameSync(name, client, profiles, sessions, timeout);
                                 future.complete(skinData);
                             } catch (Exception e) {
                                 warn("Error fetching skin for " + name + ": " + e.getMessage());
@@ -646,7 +656,8 @@ public final class SkinService {
         return future;
     }
 
-    private SkinData fetchSkinFromNameSync(String name) throws Exception {
+    private SkinData fetchSkinFromNameSync(String name, HttpClient client, String profileApiBase,
+                                           String sessionApiBase, Duration requestTimeout) throws Exception {
         String profileUrl =
                 profileApiBase
                         + "/users/profiles/minecraft/"
@@ -659,7 +670,7 @@ public final class SkinService {
                         .build();
 
         HttpResponse<String> profileResponse =
-                httpClient.send(
+                client.send(
                         profileRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (profileResponse.statusCode() != 200) {
             return null;
@@ -684,7 +695,7 @@ public final class SkinService {
                         .build();
 
         HttpResponse<String> sessionResponse =
-                httpClient.send(
+                client.send(
                         sessionRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (sessionResponse.statusCode() != 200) {
             return null;
@@ -723,16 +734,17 @@ public final class SkinService {
     }
 
     private CompletableFuture<SkinData> fetchMineSkinFromUrlAsync(String url) {
+        HttpClient client = httpClient;
         if (useMineSkinQueue && mineSkinApiKey != null) {
-            return requestMineSkinQueueAsync(url);
+            return requestMineSkinQueueAsync(client, url);
         }
-        return requestMineSkinGenerateAsync(url);
+        return requestMineSkinGenerateAsync(client, url);
     }
 
-    private CompletableFuture<SkinData> requestMineSkinQueueAsync(String url) {
+    private CompletableFuture<SkinData> requestMineSkinQueueAsync(HttpClient client, String url) {
         String source = SkinSources.label("mineskin:url:", url);
         JsonObject payload = buildMineSkinRequestBody(url);
-        return postMineSkinAsync("/v2/queue", payload)
+        return mineSkinAsync(client, "/v2/queue", payload)
                 .thenCompose(
                         response -> {
                             if (response == null) {
@@ -748,14 +760,14 @@ public final class SkinService {
                                     warn("MineSkin queue response missing job id.");
                                     return CompletableFuture.completedFuture(null);
                                 }
-                                return pollMineSkinJobAsync(jobId, source);
+                                return pollMineSkinJobAsync(client, jobId, source);
                             }
                             if (response.status == 429) {
                                 warnRateLimit("MineSkin queue rate limited", response.body);
                                 return CompletableFuture.completedFuture(null);
                             }
                             if (response.status == 404 || response.status == 405) {
-                                return requestMineSkinGenerateAsync(url);
+                                return requestMineSkinGenerateAsync(client, url);
                             }
                             warn(
                                     "MineSkin queue request failed with status "
@@ -766,10 +778,10 @@ public final class SkinService {
                         });
     }
 
-    private CompletableFuture<SkinData> requestMineSkinGenerateAsync(String url) {
+    private CompletableFuture<SkinData> requestMineSkinGenerateAsync(HttpClient client, String url) {
         String source = SkinSources.label("mineskin:url:", url);
         JsonObject payload = buildMineSkinRequestBody(url);
-        return postMineSkinAsync("/v2/generate", payload)
+        return mineSkinAsync(client, "/v2/generate", payload)
                 .thenApply(
                         response -> {
                             if (response == null) {
@@ -791,16 +803,16 @@ public final class SkinService {
                         });
     }
 
-    private CompletableFuture<SkinData> pollMineSkinJobAsync(String jobId, String source) {
+    private CompletableFuture<SkinData> pollMineSkinJobAsync(HttpClient client, String jobId, String source) {
         CompletableFuture<SkinData> future = new CompletableFuture<>();
         long deadline = System.currentTimeMillis() + mineSkinMaxPollMs;
-        scheduleMineSkinPoll(jobId, source, deadline, future);
+        scheduleMineSkinPoll(client, jobId, source, deadline, future);
         return future;
     }
 
     private void scheduleMineSkinPoll(
-            String jobId, String source, long deadline, CompletableFuture<SkinData> future) {
-        if (closed || future.isDone()) {
+            HttpClient client, String jobId, String source, long deadline, CompletableFuture<SkinData> future) {
+        if (closed || client != httpClient || future.isDone()) {
             future.complete(null);
             return;
         }
@@ -810,7 +822,7 @@ public final class SkinService {
             return;
         }
 
-        getMineSkinAsync("/v2/queue/" + jobId)
+        mineSkinAsync(client, "/v2/queue/" + jobId, null)
                 .thenAccept(
                         response -> {
                             if (future.isDone()) {
@@ -853,7 +865,7 @@ public final class SkinService {
                                     Math.min(
                                             delayMs,
                                             Math.max(1L, deadline - System.currentTimeMillis()));
-                            scheduleMineSkinPollLater(jobId, source, deadline, future, delayMs);
+                            scheduleMineSkinPollLater(client, jobId, source, deadline, future, delayMs);
                         })
                 .exceptionally(
                         ex -> {
@@ -864,7 +876,7 @@ public final class SkinService {
     }
 
     private void scheduleMineSkinPollLater(
-            String jobId,
+            HttpClient client, String jobId,
             String source,
             long deadline,
             CompletableFuture<SkinData> future,
@@ -878,7 +890,7 @@ public final class SkinService {
             Bukkit.getScheduler()
                     .runTaskLaterAsynchronously(
                             plugin,
-                            () -> scheduleMineSkinPoll(jobId, source, deadline, future),
+                            () -> scheduleMineSkinPoll(client, jobId, source, deadline, future),
                             delayTicks);
         } catch (org.bukkit.plugin.IllegalPluginAccessException ex) {
             future.complete(null);
@@ -897,30 +909,24 @@ public final class SkinService {
         return payload;
     }
 
-    private CompletableFuture<MineSkinResponse> postMineSkinAsync(String path, JsonObject payload) {
-        return runAsync(() -> postMineSkin(path, payload));
-    }
-
-    private CompletableFuture<MineSkinResponse> getMineSkinAsync(String path) {
-        return runAsync(() -> getMineSkin(path));
-    }
-
-    private MineSkinResponse postMineSkin(String path, JsonObject payload) {
-        String json = gson.toJson(payload);
-        HttpRequest.Builder builder =
-                HttpRequest.newBuilder()
-                        .uri(URI.create(mineSkinApiBase + path))
+    /** Bind every queue, fallback and poll to the client that started it. Reload may
+     * replace both the endpoint and its credentials. Never hold the lock during I/O. */
+    private CompletableFuture<MineSkinResponse> mineSkinAsync(HttpClient client, String path, JsonObject payload) {
+        return runAsync(() -> {
+            HttpRequest request;
+            synchronized (this) {
+                if (closed || client != httpClient) return null;
+                var builder = HttpRequest.newBuilder(URI.create(mineSkinApiBase + path))
                         .timeout(mineSkinRequestTimeout)
                         .header("Accept", "application/json")
-                        .header("Content-Type", "application/json")
                         .header("User-Agent", mineSkinUserAgent);
-        if (mineSkinApiKey != null) {
-            builder.header("Authorization", "Bearer " + mineSkinApiKey);
-        }
-        HttpRequest request =
-                builder.POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
-                        .build();
-        return sendMineSkinRequest(request);
+                if (mineSkinApiKey != null) builder.header("Authorization", "Bearer " + mineSkinApiKey);
+                if (payload != null) builder.header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(payload), StandardCharsets.UTF_8));
+                request = builder.build();
+            }
+            return sendMineSkinRequest(client, request);
+        });
     }
 
     private <T> CompletableFuture<T> runAsync(Supplier<T> supplier) {
@@ -946,25 +952,11 @@ public final class SkinService {
         return future;
     }
 
-    private MineSkinResponse getMineSkin(String path) {
-        HttpRequest.Builder builder =
-                HttpRequest.newBuilder()
-                        .uri(URI.create(mineSkinApiBase + path))
-                        .timeout(mineSkinRequestTimeout)
-                        .header("Accept", "application/json")
-                        .header("User-Agent", mineSkinUserAgent);
-        if (mineSkinApiKey != null) {
-            builder.header("Authorization", "Bearer " + mineSkinApiKey);
-        }
-        HttpRequest request = builder.GET().build();
-        return sendMineSkinRequest(request);
-    }
-
-    private MineSkinResponse sendMineSkinRequest(HttpRequest request) {
+    private MineSkinResponse sendMineSkinRequest(HttpClient client, HttpRequest request) {
         try {
             HttpResponse<String> response =
-                    httpClient.send(
-                            request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                    client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (closed || client != httpClient) return null;
             JsonObject body = parseJsonObject(response.body());
             return new MineSkinResponse(response.statusCode(), body);
         } catch (Exception e) {
