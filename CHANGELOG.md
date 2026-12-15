@@ -29,6 +29,11 @@
 - Styled account names and duplicate nicknames keep server-side player
   completion even when the only usable suggestions are account names.
   Whisper recipients use the same visible aliases as native command arguments.
+- Death and advancement labels now match the viewer's hover text when outgoing
+  name rewriting is enabled. A long chat alias works alongside a short nametag.
+- Alias validation checks the spelling inserted by completion. Hidden players
+  no longer resolve through alternate account spellings or appear as crosshair
+  UUID suggestions.
 - Player-list packets preserve unrelated tab names when adding display data.
   Queued profile and tab restores are discarded when either player disconnects.
 - Reload and shutdown retire the HTTP client used by pending skin requests.

@@ -41,9 +41,18 @@ public final class NicknameCommandTree {
             // fell back to an account name. Never give it that job for synthetic profiles.
             if (nicknames.isEmpty() && !index.usesCustomProfiles()) return NONE;
             boolean longNames = false, spacedNames = false;
-            for (String preferred : nicknames.values()) {
-                longNames |= preferred.length() > ENTITY_NAME_LIMIT;
-                spacedNames |= preferred.indexOf(' ') >= 0;
+            // Chat and nametag aliases can differ. The client must also be able to
+            // parse a manually typed secondary alias, including its original spelling.
+            for (var identity : index.identities()) {
+                if (!identity.visible()) continue;
+                for (String alias : identity.aliases()) {
+                    boolean longer = !longNames && alias.length() > ENTITY_NAME_LIMIT;
+                    boolean spaced = !spacedNames && alias.indexOf(' ') >= 0;
+                    if (!(longer || spaced) || index.resolve(alias) != identity) continue;
+                    longNames |= longer;
+                    spacedNames |= spaced;
+                    if (longNames && spacedNames) return new Needs(true, true, true);
+                }
             }
             return new Needs(true, longNames, spacedNames);
         }

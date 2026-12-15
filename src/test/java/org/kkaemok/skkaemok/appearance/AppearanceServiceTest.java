@@ -691,4 +691,17 @@ class AppearanceServiceTest {
         assertTrue(lines.stream().anyMatch(line -> line.contains("https://cdn.example.invalid/a.png")), lines.toString());
         assertTrue(lines.stream().noneMatch(line -> line.contains("SECRET")), lines.toString());
     }
+
+    @Test
+    void validationAlsoChecksTheTextInsertedByCompletion() {
+        config.set("names.reject-ambiguous-aliases", true);
+        var other = new NameIndex.Identity(UUID.randomUUID(), "Other", "Knight",
+                Set.of("Knight"), net.kyori.adventure.text.Component.text("Knight"), true);
+        when(snapshots.forViewer(null)).thenReturn(new NameIndex(List.of(other)));
+        for (String alias : List.of("Kn\u200dight", "Other\ufe0f"))
+            assertEquals(ChangeResult.Status.AMBIGUOUS_ALIAS, service.setNickname(global, alias, null).status());
+        assertEquals(ChangeResult.Status.RESERVED_ALIAS, service.setNickname(global, "\u200d@a", null).status());
+        assertEquals(ChangeResult.Status.INVALID_NAME, service.setNickname(global, "\ufe0f", null).status());
+        assertTrue(service.setNickname(global, "Pilot 👩‍🚀", null).success());
+    }
 }

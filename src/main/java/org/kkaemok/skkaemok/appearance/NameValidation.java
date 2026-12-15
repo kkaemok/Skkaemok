@@ -25,14 +25,16 @@ public final class NameValidation {
             return new ChangeResult(
                     ChangeResult.Status.INVALID_NAME, "The name could not be formatted.");
         }
-        if (visible.codePoints().noneMatch(c -> !Character.isWhitespace(c)
-                        && !Character.isSpaceChar(c) && !joinControl(c))
+        String command = NameIndex.commandText(visible);
+        if (command.codePoints().noneMatch(c -> !Character.isWhitespace(c)
+                        && !Character.isSpaceChar(c))
                 || visible.codePoints().anyMatch(NameValidation::invalid))
             return new ChangeResult(
                     ChangeResult.Status.INVALID_NAME,
                     "Names must contain visible text and no control or invisible format"
                         + " characters.");
-        if (rejectReserved && field != AppearanceField.TABLIST && NameIndex.reserved(visible))
+        if (rejectReserved && field != AppearanceField.TABLIST
+                && (NameIndex.reserved(visible) || NameIndex.reserved(command)))
             return new ChangeResult(
                     ChangeResult.Status.RESERVED_ALIAS,
                     "Names starting with @ or #, and *, are reserved for native command"

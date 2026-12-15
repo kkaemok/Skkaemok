@@ -55,7 +55,7 @@ final class CrosshairTarget {
         RayTraceResult block = player.getWorld().rayTraceBlocks(eye, direction, reach, FluidCollisionMode.NEVER, false);
         if (block != null) reach = block.getHitPosition().distance(eye.toVector());
         RayTraceResult hit = player.getWorld().rayTraceEntities(eye, direction, reach, 0.0,
-                entity -> !entity.equals(player) && pickable(entity));
+                entity -> selectable(player, entity));
         if (hit == null || hit.getHitEntity() == null) return null;
         double distance = hit.getHitPosition().distance(eye.toVector());
         return distance < reach && distance <= entityRange ? hit.getHitEntity().getUniqueId().toString() : null;
@@ -86,7 +86,8 @@ final class CrosshairTarget {
         return instance == null ? fallback : instance.getValue();
     }
 
-    private static boolean pickable(Entity entity) {
+    static boolean selectable(Player viewer, Entity entity) {
+        if (entity.equals(viewer) || !viewer.canSee(entity)) return false;
         if (entity instanceof Player player && player.getGameMode() == GameMode.SPECTATOR) return false;
         Method[] methods = PICKABLE.get(entity.getClass());
         if (methods == null) return true;

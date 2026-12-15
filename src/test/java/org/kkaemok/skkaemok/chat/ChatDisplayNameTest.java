@@ -1,6 +1,13 @@
 package org.kkaemok.skkaemok.chat;
 
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TranslatableComponent;
+import net.kyori.adventure.text.event.HoverEvent;
+import org.kkaemok.skkaemok.integration.LuckPermsHook;
+import org.kkaemok.skkaemok.name.NameIndex;
+import java.util.List;
+import java.util.Set;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -94,5 +101,32 @@ class ChatDisplayNameTest {
         var custom = Component.translatable("multiplayer.player.left",
                 Component.text("Knight", net.kyori.adventure.text.format.NamedTextColor.BLUE));
         assertSame(custom, service.connectionMessage(custom, player, gradient));
+    }
+
+    @Test
+    void announcementTextAndHoverUseTheSameViewerWithGlobalFallbackWhenDisabled() {
+        JavaPlugin plugin = mock(JavaPlugin.class);
+        when(plugin.getConfig()).thenReturn(new YamlConfiguration());
+        when(names.hasChatName(player)).thenReturn(true);
+        when(names.resolveChatName(player, null)).thenReturn("<red>Sunset");
+        var events = new NameRewriteService(names, mock(LuckPermsHook.class), new VanillaTeamService(), plugin);
+        var id = player.getUniqueId();
+        var account = Component.text("Steve").hoverEvent(
+                HoverEvent.showEntity(Key.key("minecraft:player"), id, Component.text("Steve")));
+        var viewer = new IdentityOutputNames(new NameIndex(List.of(
+                new NameIndex.Identity(id, "Steve", "Red Knight", Set.of("Red Knight"),
+                        Component.text("Red Knight"), true))));
+        for (String key : List.of("death.attack.genericKill", "chat.type.advancement.task")) {
+            var message = Component.translatable(key, account, Component.text("Steve"));
+            events.viewerOutput(true);
+            var sent = (TranslatableComponent) viewer.rewrite(events.announcement(message, player, 0));
+            var label = (Component) sent.arguments().getFirst().value();
+            assertEquals("Red Knight", PlainTextComponentSerializer.plainText().serialize(label));
+            assertEquals(Component.text("Red Knight"), ((HoverEvent.ShowEntity) label.hoverEvent().value()).name());
+            assertEquals(message.arguments().getLast(), sent.arguments().getLast());
+            events.viewerOutput(false);
+            var fallback = (TranslatableComponent) events.announcement(message, player, 0);
+            assertEquals(account.content("Sunset"), fallback.arguments().getFirst().value());
+        }
     }
 }

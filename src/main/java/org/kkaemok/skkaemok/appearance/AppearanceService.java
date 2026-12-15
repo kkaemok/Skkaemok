@@ -487,7 +487,7 @@ public final class AppearanceService implements AutoCloseable {
                     && field != AppearanceField.TABLIST
                     && value != null
                     && plugin.getConfig().getBoolean("names.reject-ambiguous-aliases", false)) {
-                String alias = NameIndex.key(plain((String) value));
+                String alias = NameIndex.key(NameIndex.commandText(plain((String) value)));
                 for (var identity : snapshots.forViewer(scope.viewer()).identities()) {
                     if (identity.id().equals(scope.target()) || !identity.visible()) continue;
                     if (NameIndex.key(identity.account()).equals(alias)

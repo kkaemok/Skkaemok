@@ -22,6 +22,9 @@ public final class OutgoingMessageRewriteListener {
 
     private void rewrite(PacketSendEvent event) {
         if (event.isCancelled() || event.getUser() == null) return;
+        var type = event.getPacketType();
+        if (type != PacketType.Play.Server.SYSTEM_CHAT_MESSAGE && type != PacketType.Play.Server.DISGUISED_CHAT
+                && type != PacketType.Play.Server.CHAT_MESSAGE && type != PacketType.Play.Server.DEATH_COMBAT_EVENT) return;
         IdentityOutputNames output = new IdentityOutputNames(names.forViewer(event.getUser().getUUID()));
         try {
             if (event.getPacketType() == PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) {

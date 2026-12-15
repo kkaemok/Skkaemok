@@ -38,4 +38,12 @@ class NameIndexTest {
         assertEquals("Steve",names.aliasAccount("모험가 이름"));
         assertEquals("Steve",names.aliasAccount("Ｓｔｅｖｅ"));
     }
+
+    @Test void hiddenAccountsReserveTheirNameWithoutBecomingAliasTargets() {
+        NameIndex names = new NameIndex(List.of(identity(steve, "Steve", "Knight", false),
+                identity(alex, "Alex", "Ｓｔｅｖｅ", true)));
+        assertEquals(steve, names.resolve("Steve").id());
+        assertNull(names.aliasAccount("Ｓｔｅｖｅ"));
+        assertEquals("Alex", names.preferred(names.identity(alex)));
+    }
 }

@@ -100,4 +100,24 @@ class CommandIdentityTest {
             ByteBufHelper.release(buffer);
         }
     }
+
+    @Test void secondaryAliasesNeedClientParsersEvenIfThePreferredNameIsShort() {
+        String chat = "Knight of the Eclipse";
+        var player = new NameIndex.Identity(UUID.randomUUID(), "Steve", "Sun",
+                Set.of("Sun", chat), Component.text("Sun"), true);
+        assertEquals(new NicknameCommandTree.Needs(true, true, true),
+                NicknameCommandTree.Needs.of(new NameIndex(List.of(player))));
+        var other = new NameIndex.Identity(UUID.randomUUID(), "Alex", "Moon",
+                Set.of("Moon", chat), Component.text("Moon"), true);
+        assertEquals(new NicknameCommandTree.Needs(true, false, false),
+                NicknameCommandTree.Needs.of(new NameIndex(List.of(player, other))));
+    }
+
+    @Test void crosshairSuggestionsMustNotRevealHiddenEntityUuids() {
+        Player viewer = mock(Player.class);
+        org.bukkit.entity.Entity target = mock(Player.class);
+        when(viewer.canSee(target)).thenReturn(false, true);
+        assertFalse(CrosshairTarget.selectable(viewer, target));
+        assertTrue(CrosshairTarget.selectable(viewer, target));
+    }
 }

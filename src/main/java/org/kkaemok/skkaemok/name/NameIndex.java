@@ -27,7 +27,7 @@ public final class NameIndex {
     private static final java.util.regex.Pattern INVISIBLE = java.util.regex.Pattern.compile(
             "[\\p{Cf}\\p{Cc}\\p{Zl}\\p{Zp}\\uFE00-\\uFE0F\\x{E0100}-\\x{E01EF}]");
 
-    private static String commandText(String value) {
+    public static String commandText(String value) {
         return INVISIBLE.matcher(value).replaceAll("");
     }
 
@@ -93,10 +93,17 @@ public final class NameIndex {
     public UUID accountId(String account) { return accounts.get(key(account)); }
 
     public Identity resolve(String input) {
+        return resolve(input, true);
+    }
+
+    private Identity resolve(String input, boolean includeUuids) {
         if (input == null || reserved(input)) return null;
         // UUID.fromString needs exactly four dashes; checking first avoids an exception per name.
         if (dashes(input) == 4) {
-            try { return identities.get(UUID.fromString(input)); }
+            try {
+                UUID id = UUID.fromString(input);
+                return includeUuids ? identities.get(id) : null;
+            }
             catch (IllegalArgumentException ignored) { }
         }
         String key = key(input);
@@ -106,9 +113,9 @@ public final class NameIndex {
     }
 
     public String aliasAccount(String input) {
-        if (input == null || reserved(input) || input.matches("[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}")) return null;
-        Identity identity = resolve(input);
-        return identity == null || identity.account().equalsIgnoreCase(input) ? null : identity.account();
+        // UUIDs and real accounts must reach the native parser unchanged.
+        Identity identity = resolve(input, false);
+        return identity == null || !identity.visible() || identity.account().equalsIgnoreCase(input) ? null : identity.account();
     }
 
     public String preferred(Identity identity) {

@@ -2,6 +2,7 @@ package org.kkaemok.skkaemok.chat;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TranslatableComponent;
+import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -27,6 +28,7 @@ public final class NameRewriteService {
     private final LuckPermsHook luckPermsHook;
     private final VanillaTeamService vanillaTeamService;
     private final DisplayFormatter formatter;
+    private boolean viewerOutput;
 
     public NameRewriteService(ChatNameManager chatNameManager,
                               LuckPermsHook luckPermsHook,
@@ -39,6 +41,10 @@ public final class NameRewriteService {
         this.luckPermsHook = luckPermsHook;
         this.vanillaTeamService = vanillaTeamService;
         this.formatter = new DisplayFormatter(plugin);
+    }
+
+    public void viewerOutput(boolean enabled) {
+        viewerOutput = enabled;
     }
 
     public void reload() {
@@ -56,6 +62,13 @@ public final class NameRewriteService {
         if (!(message instanceof TranslatableComponent translated)
                 || !VanillaPlayerMessages.announcement(translated.key())
                 || !chatNameManager.hasChatName(player)) return message;
+        // Keep the account label intact until each recipient's packet is written.
+        // Replacing it globally first leaves only the hover name viewer-specific.
+        if (viewerOutput && position < translated.arguments().size()
+                && translated.arguments().get(position).value() instanceof Component label
+                && label.hoverEvent() != null
+                && label.hoverEvent().value() instanceof HoverEvent.ShowEntity entity
+                && player.getUniqueId().equals(entity.id())) return message;
         String name = plain(formatter.parseNickname(chatNameManager.resolveChatName(player, null)));
         return VanillaPlayerMessages.replace(translated, position, player, name, null, null);
     }

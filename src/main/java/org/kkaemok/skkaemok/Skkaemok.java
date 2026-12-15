@@ -356,6 +356,7 @@ public final class Skkaemok extends JavaPlugin {
         }
         outgoingMessageRewriteListener = new OutgoingMessageRewriteListener(this, nameSnapshots);
         outgoingMessageRewriteListener.register();
+        nameRewriteService.viewerOutput(true);
         getLogger().info("Outgoing message name rewrite has been enabled.");
     }
 
@@ -364,6 +365,7 @@ public final class Skkaemok extends JavaPlugin {
             return;
         }
         outgoingMessageRewriteListener.unregister();
+        nameRewriteService.viewerOutput(false);
         outgoingMessageRewriteListener = null;
     }
 
