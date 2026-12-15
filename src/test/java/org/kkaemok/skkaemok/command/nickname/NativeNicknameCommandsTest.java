@@ -209,6 +209,44 @@ class NativeNicknameCommandsTest {
         adapter.restore();
     }
 
+    @Test void preparingAnExpandedWhisperRedirectDoesNotUninstallTheServerParser() throws Exception {
+        var server = new CommandDispatcher<Object>();
+        var original = nativeType("EntityArgument", "players");
+        var msg = server.register(literal("msg").then(argument("targets", original)
+                .then(argument("text", StringArgumentType.greedyString()).executes(context ->
+                        "Steve".equals(playerName(context.getArgument("targets", Object.class))) ? 1 : 0))));
+        server.register(literal("w").redirect(msg));
+        var run = server.register(literal("run").redirect(server.getRoot()));
+        var adapter = new NativeBrigadierAdapter();
+        adapter.install(server.getRoot(), source -> names(true), ignored -> {});
+        var targets = (ArgumentCommandNode<Object, ?>) msg.getChild("targets");
+        var provider = targets.getCustomSuggestions();
+        // Paper expands an unmapped redirect (e.g. a plugin owns /msg) by attaching
+        // the original children to a new literal, rather than cloning the arguments.
+        for (int i = 0; i < 2; i++) {
+            var client = new CommandDispatcher<Object>();
+            var w = client.register(literal("w").then(targets));
+            var tell = client.register(literal("tell").then(targets));
+            var nested = client.register(literal("nested").then(run));
+            adapter.prepareClient(client.getRoot());
+            assertSame(client.getRoot(), nested.getChild("run").getRedirect());
+            assertSame(server.getRoot(), run.getRedirect());
+            var copy = (ArgumentCommandNode<Object, ?>) w.getChild("targets");
+            assertNotSame(targets, copy);
+            assertSame(copy, tell.getChild("targets"));
+            assertSame(original, copy.getType());
+            assertNull(copy.getCustomSuggestions());
+            assertNotNull(copy.getChild("text"));
+            assertSame(provider, targets.getCustomSuggestions());
+            assertInstanceOf(AliasArgumentType.class, targets.getType());
+            assertEquals(1, server.execute("w 깨묵 hello", "Alice"));
+            assertTrue(texts(server, "w ", source("Alice", "Steve")).contains("\"깨묵 이름\""));
+        }
+        adapter.restore();
+        assertSame(original, targets.getType());
+        assertNull(targets.getCustomSuggestions());
+    }
+
     @Test void paperWhisperRedirectsUseTheSamePlayerSuggestionsAndParseTheBody() throws Exception {
         CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();
         Class.forName("net.minecraft.server.commands.MsgCommand")

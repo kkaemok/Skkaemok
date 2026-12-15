@@ -38,6 +38,8 @@ final class NativeBrigadierAdapter {
             ArgumentType<?> decorated,
             SuggestionProvider<?> suggestions) {}
 
+    private final Field redirectField = accessible(CommandNode.class, "redirect");
+    private Set<CommandNode<?>> serverNodes = Collections.emptySet();
     private final Map<ArgumentCommandNode<?, ?>, Change> changes = new IdentityHashMap<>();
     /** The dispatcher the server parses suggestion requests with. */
     private CommandDispatcher<?> dispatcher;
@@ -72,7 +74,7 @@ final class NativeBrigadierAdapter {
             Function<Object, String> selected,
             Consumer<String> debug) {
         dispatcher = nativeDispatcher(root);
-        walk(
+        serverNodes = walk(
                 root,
                 true,
                 node -> {
@@ -131,12 +133,16 @@ final class NativeBrigadierAdapter {
     }
 
     synchronized void prepareClient(CommandNode<?> root) {
+        if (serverNodes.contains(root)) return;
+        Map<CommandNode<?>, CommandNode<?>> copies = new IdentityHashMap<>();
+        if (dispatcher != null) copies.put(dispatcher.getRoot(), root);
         walk(
                 root,
                 false,
                 node -> {
-                    if (!(node instanceof ArgumentCommandNode<?, ?> argument)) return;
                     try {
+                        detachServerLinks(node, copies);
+                        if (!(node instanceof ArgumentCommandNode<?, ?> argument)) return;
                         if (argument.getType() instanceof AliasArgumentType<?> alias)
                             typeField.set(argument, alias.delegate);
                         if (argument.getCustomSuggestions() instanceof AliasSuggestions alias)
@@ -146,6 +152,38 @@ final class NativeBrigadierAdapter {
                                 "Could not restore client argument serialization", ex);
                     }
                 });
+    }
+
+    /**
+     * Paper expands a redirect whose destination has no client copy yet by attaching
+     * the server's children directly (e.g. /w when a plugin owns /msg). Unwrapping
+     * those nodes in place would remove the live parser for every player. Detach
+     * shared edges before walking them, preserving repeated references and cycles.
+     */
+    private <S> void detachServerLinks(CommandNode<S> node, Map<CommandNode<?>, CommandNode<?>> copies)
+            throws IllegalAccessException {
+        CommandNode<S> redirect = node.getRedirect();
+        if (redirect != null && serverNodes.contains(redirect))
+            redirectField.set(node, clientCopy(redirect, copies));
+        List<CommandNode<S>> replacements = null;
+        for (var it = node.getChildren().iterator(); it.hasNext(); ) {
+            CommandNode<S> child = it.next();
+            if (!serverNodes.contains(child)) continue;
+            if (replacements == null) replacements = new ArrayList<>();
+            replacements.add(clientCopy(child, copies));
+            it.remove();
+        }
+        // Re-add through Brigadier so its literal and argument indexes agree.
+        if (replacements != null) replacements.forEach(node::addChild);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <S> CommandNode<S> clientCopy(CommandNode<S> node, Map<CommandNode<?>, CommandNode<?>> copies) {
+        return (CommandNode<S>) copies.computeIfAbsent(node, ignored -> {
+            CommandNode<S> copy = node.createBuilder().build();
+            node.getChildren().forEach(copy::addChild);
+            return copy;
+        });
     }
 
     synchronized void restore() {
@@ -162,6 +200,7 @@ final class NativeBrigadierAdapter {
                     }
                 });
         changes.clear();
+        serverNodes = Collections.emptySet();
         dispatcher = null;
     }
 
@@ -191,7 +230,7 @@ final class NativeBrigadierAdapter {
         }
     }
 
-    private static void walk(CommandNode<?> root, boolean unwrap, Consumer<CommandNode<?>> action) {
+    private static Set<CommandNode<?>> walk(CommandNode<?> root, boolean unwrap, Consumer<CommandNode<?>> action) {
         Set<CommandNode<?>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         Deque<CommandNode<?>> pending = new ArrayDeque<>();
         pending.add(root);
@@ -225,6 +264,7 @@ final class NativeBrigadierAdapter {
             pending.addAll(node.getChildren());
             if (node.getRedirect() != null) pending.add(node.getRedirect());
         }
+        return visited;
     }
 
     /**

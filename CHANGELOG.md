@@ -29,6 +29,8 @@
 - Styled account names and duplicate nicknames keep server-side player
   completion even when the only usable suggestions are account names.
   Whisper recipients use the same visible aliases as native command arguments.
+- Registering another plugin's `/msg` no longer breaks nickname completion in
+  vanilla whisper commands that share the same argument nodes.
 - Death and advancement labels now match the viewer's hover text when outgoing
   name rewriting is enabled. A long chat alias works alongside a short nametag.
 - Alias validation checks the spelling inserted by completion. Hidden players
