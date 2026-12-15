@@ -328,10 +328,14 @@ final class NativeBrigadierAdapter {
             String remaining = builder.getRemaining();
             if (remaining.startsWith("@")) return actual;
             Object source = context.getSource();
-            Map<String, String> renamed = index.apply(source).visibleNicknames();
+            NameIndex names = index.apply(source);
+            Map<String, String> renamed = names.visibleNicknames();
+            // The native server provider can include vanished accounts that the
+            // client no longer has in its player list. Keep custom providers intact.
+            boolean hideAccounts = completesNames && names.hasHiddenAccounts();
             boolean quoted = !remaining.isEmpty() && StringReader.isQuotedStringStart(remaining.charAt(0));
             String entity = selected == null || quoted ? null : selected.apply(source);
-            if (renamed.isEmpty() && entity == null) return actual;
+            if (renamed.isEmpty() && entity == null && !hideAccounts) return actual;
             // Every name the provider offers, so a nickname is found by its own text.
             CompletableFuture<Suggestions> offered =
                     renamed.isEmpty()
@@ -344,8 +348,11 @@ final class NativeBrigadierAdapter {
             StringRange range = StringRange.between(builder.getStart(), builder.getInput().length());
             return actual.thenCombine(offered, (nativeResult, all) -> {
                 List<Suggestion> result = new ArrayList<>();
-                for (Suggestion suggestion : nativeResult.getList())
-                    if (!renamed.containsKey(lower(unquote(suggestion.getText())))) result.add(suggestion);
+                for (Suggestion suggestion : nativeResult.getList()) {
+                    String name = unquote(suggestion.getText());
+                    if (!renamed.containsKey(lower(name)) && !(hideAccounts && names.hiddenAccount(name)))
+                        result.add(suggestion);
+                }
                 for (Suggestion suggestion : all.getList()) {
                     String preferred = renamed.get(lower(unquote(suggestion.getText())));
                     if (preferred != null && matchesSubStr(typed, NameIndex.key(preferred)))

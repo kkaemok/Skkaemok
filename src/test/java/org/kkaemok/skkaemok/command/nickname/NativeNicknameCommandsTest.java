@@ -145,6 +145,28 @@ class NativeNicknameCommandsTest {
         adapter.restore();
     }
 
+    @Test void serverCompletionDoesNotReintroduceVanishedAccounts() throws Exception {
+        for (String alias : List.of("Sun", "Alex")) {
+            var dispatcher = new CommandDispatcher<>();
+            dispatcher.register(literal("w").then(argument("targets", nativeType("EntityArgument", "players"))
+                    .executes(context -> 1)));
+            var adapter = new NativeBrigadierAdapter();
+            var index = new NameIndex(List.of(
+                    new NameIndex.Identity(STEVE, "Steve", "Sun", Set.of("Sun"), Component.text("Sun"), false),
+                    new NameIndex.Identity(UUID.randomUUID(), "Alex", alias, Set.of(alias),
+                            Component.text(alias, net.kyori.adventure.text.format.NamedTextColor.RED), true)));
+            adapter.install(dispatcher.getRoot(), source -> index, ignored -> {});
+            Object viewer = source("Alice", "Steve", "Alex");
+            var reply = adapter.localNameSuggestions("/w ", viewer, provider -> true).join().getList().stream()
+                    .map(com.mojang.brigadier.suggestion.Suggestion::getText).toList();
+            assertFalse(reply.contains("Steve"));
+            assertTrue(reply.containsAll(List.of(alias, "@a")));
+            assertEquals(List.of(), texts(dispatcher, "w Ste", viewer));
+            assertEquals(1, dispatcher.execute("w Steve", viewer));
+            adapter.restore();
+        }
+    }
+
     @Test void entityNamesMatchLikeVanillaAndOfferTheCrosshairEntity() throws Exception {
         String looked = "2f4ec88d-4a49-378f-8af7-7a1101c5c2c4";
         CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();

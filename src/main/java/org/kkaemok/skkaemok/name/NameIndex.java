@@ -37,6 +37,7 @@ public final class NameIndex {
     }
 
     private final boolean customProfiles;
+    private final boolean hiddenAccounts;
     private final Map<UUID, Identity> identities;
     private final Map<String, UUID> accounts;
     private final Map<String, UUID> aliases;
@@ -47,10 +48,14 @@ public final class NameIndex {
         Map<String, UUID> aliases = new HashMap<>();
         Set<String> ambiguous = new HashSet<>();
         boolean profiles = false;
+        boolean hidden = false;
         for (Identity identity : values) {
             identities.put(identity.id(), identity);
             accounts.put(key(identity.account()), identity.id());
-            if (!identity.visible()) continue;
+            if (!identity.visible()) {
+                hidden = true;
+                continue;
+            }
             profiles |= identity.customProfile();
             for (String alias : identity.aliases()) {
                 if (reserved(alias)) continue;
@@ -61,6 +66,7 @@ public final class NameIndex {
             }
         }
         this.customProfiles = profiles;
+        this.hiddenAccounts = hidden;
         this.identities = Map.copyOf(identities);
         this.accounts = Map.copyOf(accounts);
         this.aliases = Map.copyOf(aliases);
@@ -91,6 +97,13 @@ public final class NameIndex {
     public Identity identity(UUID id) { return identities.get(id); }
     public Collection<Identity> identities() { return identities.values(); }
     public UUID accountId(String account) { return accounts.get(key(account)); }
+
+    public boolean hasHiddenAccounts() { return hiddenAccounts; }
+
+    public boolean hiddenAccount(String account) {
+        UUID id = accountId(account);
+        return id != null && !identities.get(id).visible();
+    }
 
     public Identity resolve(String input) {
         return resolve(input, true);
