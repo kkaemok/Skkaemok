@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0
 
 - Extended nicknames now use the Minecraft profile field and scoreboard
   components together. Full nicknames are retained in storage, Skript getters,
